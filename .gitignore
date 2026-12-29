@@ -1,0 +1,17 @@
+# Local cache, user config & build artifacts
+cache/
+user-config.json
+SkyrimPreview.exe
+publish/
+**/bin/
+**/obj/
+**/node_modules/
+backend/SkyrimPreview.Server/wwwroot/
+frontend/dist/
+
+# Logs & temp
+*.log
+*.tmp
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
