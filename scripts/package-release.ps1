@@ -1,5 +1,7 @@
 param(
     [string]$Version = "0.2.2",
+    [ValidateSet("Both", "Standard", "Standalone")]
+    [string]$Target = "Both",
     [switch]$SkipFrontendBuild,
     [switch]$SkipVerify
 )
@@ -125,48 +127,71 @@ try {
         throw "Frontend build output not found: $wwwRootIndex"
     }
 
-    Write-Host "==> Publishing normal (framework-dependent) single-file package ($tagVersion)..." -ForegroundColor Cyan
-    & dotnet publish $desktopProj `
-        -c Release -r win-x64 --self-contained false `
-        -p:PublishSingleFile=true `
-        -p:IncludeNativeLibrariesForSelfExtract=true `
-        -p:DebugType=none `
-        -p:DebugSymbols=false `
-        -p:Version=$cleanVersion `
-        -o $rawNormalDir
-    if ($LASTEXITCODE -ne 0) {
-        throw "Normal publish failed with exit code $LASTEXITCODE."
-    }
-
-    Write-Host "==> Publishing standalone (self-contained) single-file package ($tagVersion)..." -ForegroundColor Cyan
-    & dotnet publish $desktopProj `
-        -c Release -r win-x64 --self-contained true `
-        -p:PublishSingleFile=true `
-        -p:IncludeNativeLibrariesForSelfExtract=true `
-        -p:EnableCompressionInSingleFile=true `
-        -p:DebugType=none `
-        -p:DebugSymbols=false `
-        -p:Version=$cleanVersion `
-        -o $rawStandaloneDir
-    if ($LASTEXITCODE -ne 0) {
-        throw "Standalone publish failed with exit code $LASTEXITCODE."
-    }
-
     $sharedFiles = @("LICENSE", "README.md", "README.en.md")
-    Copy-Item -Path (Join-Path $rawNormalDir "SkyrimPreview.exe") -Destination (Join-Path $pkgNormalDir "SkyrimPreview.exe") -Force
-    Copy-Item -Path (Join-Path $rawStandaloneDir "SkyrimPreview.exe") -Destination (Join-Path $pkgStandaloneDir "SkyrimPreview.exe") -Force
-    foreach ($file in $sharedFiles) {
-        $src = Join-Path $repoRoot $file
-        if (-not (Test-Path $src)) {
-            throw "Required release file missing: $src"
+    $buildStandard = ($Target -eq "Both" -or $Target -eq "Standard")
+    $buildStandalone = ($Target -eq "Both" -or $Target -eq "Standalone")
+
+    if ($buildStandard) {
+        Write-Host "==> Publishing standard portable folder package ($tagVersion)..." -ForegroundColor Cyan
+        & dotnet publish $desktopProj `
+            -c Release -r win-x64 --self-contained false `
+            -p:PublishSingleFile=false `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -p:Version=$cleanVersion `
+            -o $rawNormalDir
+        if ($LASTEXITCODE -ne 0) {
+            throw "Standard publish failed with exit code $LASTEXITCODE."
         }
-        Copy-Item -Path $src -Destination (Join-Path $pkgNormalDir $file) -Force
-        Copy-Item -Path $src -Destination (Join-Path $pkgStandaloneDir $file) -Force
+
+        Copy-Item -Path (Join-Path $rawNormalDir "*") -Destination $pkgNormalDir -Recurse -Force
+        # Remove debug symbols, XML docs, and non-win-x64 native runtimes to keep the portable folder clean and compact.
+        Get-ChildItem -Path $pkgNormalDir -Recurse -Include *.pdb, *.xml -File | Remove-Item -Force
+        $runtimesDir = Join-Path $pkgNormalDir "runtimes"
+        if (Test-Path $runtimesDir) {
+            Get-ChildItem -Path $runtimesDir -Directory | Where-Object { $_.Name -ne "win-x64" } | Remove-Item -Recurse -Force
+        }
+        foreach ($file in $sharedFiles) {
+            $src = Join-Path $repoRoot $file
+            if (-not (Test-Path $src)) {
+                throw "Required release file missing: $src"
+            }
+            Copy-Item -Path $src -Destination (Join-Path $pkgNormalDir $file) -Force
+        }
+    }
+
+    if ($buildStandalone) {
+        Write-Host "==> Publishing standalone (self-contained) single-file package ($tagVersion)..." -ForegroundColor Cyan
+        & dotnet publish $desktopProj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -p:Version=$cleanVersion `
+            -o $rawStandaloneDir
+        if ($LASTEXITCODE -ne 0) {
+            throw "Standalone publish failed with exit code $LASTEXITCODE."
+        }
+
+        Copy-Item -Path (Join-Path $rawStandaloneDir "SkyrimPreview.exe") -Destination (Join-Path $pkgStandaloneDir "SkyrimPreview.exe") -Force
+        foreach ($file in $sharedFiles) {
+            $src = Join-Path $repoRoot $file
+            if (-not (Test-Path $src)) {
+                throw "Required release file missing: $src"
+            }
+            Copy-Item -Path $src -Destination (Join-Path $pkgStandaloneDir $file) -Force
+        }
     }
 
     if (-not $SkipVerify) {
-        Invoke-VerifyProcess -ExePath (Join-Path $pkgNormalDir "SkyrimPreview.exe") -WorkingDirectory $pkgNormalDir -Label "normal" -IsolateDotnet $false
-        Invoke-VerifyProcess -ExePath (Join-Path $pkgStandaloneDir "SkyrimPreview.exe") -WorkingDirectory $pkgStandaloneDir -Label "standalone (isolated DOTNET_ROOT)" -IsolateDotnet $true
+        if ($buildStandard) {
+            Invoke-VerifyProcess -ExePath (Join-Path $pkgNormalDir "SkyrimPreview.exe") -WorkingDirectory $pkgNormalDir -Label "standard (portable)" -IsolateDotnet $false
+        }
+        if ($buildStandalone) {
+            Invoke-VerifyProcess -ExePath (Join-Path $pkgStandaloneDir "SkyrimPreview.exe") -WorkingDirectory $pkgStandaloneDir -Label "standalone (isolated DOTNET_ROOT)" -IsolateDotnet $true
+        }
 
         foreach ($dir in @($pkgNormalDir, $pkgStandaloneDir)) {
             $cacheInStage = Join-Path $dir "cache"
@@ -180,33 +205,45 @@ try {
         }
     }
 
-    Write-Host "==> Creating release ZIP archives..." -ForegroundColor Cyan
-    if (Test-Path $normalZip) { Remove-Item -Path $normalZip -Force }
-    if (Test-Path $standaloneZip) { Remove-Item -Path $standaloneZip -Force }
+    Write-Host "==> Creating release ZIP archive(s)..." -ForegroundColor Cyan
+    if ($buildStandard) {
+        if (Test-Path $normalZip) { Remove-Item -Path $normalZip -Force }
+        Compress-Archive -Path (Join-Path $pkgNormalDir "*") -DestinationPath $normalZip -CompressionLevel Optimal -Force
+    }
+    if ($buildStandalone) {
+        if (Test-Path $standaloneZip) { Remove-Item -Path $standaloneZip -Force }
+        Compress-Archive -Path (Join-Path $pkgStandaloneDir "*") -DestinationPath $standaloneZip -CompressionLevel Optimal -Force
+    }
 
-    Compress-Archive -Path (Join-Path $pkgNormalDir "*") -DestinationPath $normalZip -CompressionLevel Optimal -Force
-    Compress-Archive -Path (Join-Path $pkgStandaloneDir "*") -DestinationPath $standaloneZip -CompressionLevel Optimal -Force
-
-    $normalExeSize = (Get-Item (Join-Path $pkgNormalDir "SkyrimPreview.exe")).Length
-    $standaloneExeSize = (Get-Item (Join-Path $pkgStandaloneDir "SkyrimPreview.exe")).Length
-    $normalZipItem = Get-Item $normalZip
-    $standaloneZipItem = Get-Item $standaloneZip
-
-    $normalHash = (Get-FileHash -Path $normalZip -Algorithm SHA256).Hash.ToLowerInvariant()
-    $standaloneHash = (Get-FileHash -Path $standaloneZip -Algorithm SHA256).Hash.ToLowerInvariant()
-
-    $shaLines = @(
-        "$normalHash  $($normalZipItem.Name)"
-        "$standaloneHash  $($standaloneZipItem.Name)"
-    )
+    $shaLines = @()
+    if (Test-Path $normalZip) {
+        $normalZipItem = Get-Item $normalZip
+        $normalHash = (Get-FileHash -Path $normalZip -Algorithm SHA256).Hash.ToLowerInvariant()
+        $shaLines += "$normalHash  $($normalZipItem.Name)"
+    }
+    if (Test-Path $standaloneZip) {
+        $standaloneZipItem = Get-Item $standaloneZip
+        $standaloneHash = (Get-FileHash -Path $standaloneZip -Algorithm SHA256).Hash.ToLowerInvariant()
+        $shaLines += "$standaloneHash  $($standaloneZipItem.Name)"
+    }
     [System.IO.File]::WriteAllLines($shaFile, $shaLines, (New-Object System.Text.UTF8Encoding($false)))
 
     Write-Host ""
-    Write-Host "Release packages created successfully ($tagVersion):" -ForegroundColor Green
-    Write-Host ("  Normal     : {0} (exe: {1:N2} MB, zip: {2:N2} MB)" -f $normalZipItem.Name, ($normalExeSize / 1MB), ($normalZipItem.Length / 1MB))
-    Write-Host ("    SHA256   : {0}" -f $normalHash)
-    Write-Host ("  Standalone : {0} (exe: {1:N2} MB, zip: {2:N2} MB)" -f $standaloneZipItem.Name, ($standaloneExeSize / 1MB), ($standaloneZipItem.Length / 1MB))
-    Write-Host ("    SHA256   : {0}" -f $standaloneHash)
+    Write-Host "Release package(s) ready ($tagVersion, Target=$Target):" -ForegroundColor Green
+    if ($buildStandard) {
+        $normalExeSize = (Get-Item (Join-Path $pkgNormalDir "SkyrimPreview.exe")).Length
+        $normalZipItem = Get-Item $normalZip
+        $normalHash = (Get-FileHash -Path $normalZip -Algorithm SHA256).Hash.ToLowerInvariant()
+        Write-Host ("  Standard   : {0} (exe: {1:N2} KB, zip: {2:N2} MB)" -f $normalZipItem.Name, ($normalExeSize / 1KB), ($normalZipItem.Length / 1MB))
+        Write-Host ("    SHA256   : {0}" -f $normalHash)
+    }
+    if ($buildStandalone) {
+        $standaloneExeSize = (Get-Item (Join-Path $pkgStandaloneDir "SkyrimPreview.exe")).Length
+        $standaloneZipItem = Get-Item $standaloneZip
+        $standaloneHash = (Get-FileHash -Path $standaloneZip -Algorithm SHA256).Hash.ToLowerInvariant()
+        Write-Host ("  Standalone : {0} (exe: {1:N2} MB, zip: {2:N2} MB)" -f $standaloneZipItem.Name, ($standaloneExeSize / 1MB), ($standaloneZipItem.Length / 1MB))
+        Write-Host ("    SHA256   : {0}" -f $standaloneHash)
+    }
     Write-Host ("  Checksums  : {0}" -f $shaFile)
 }
 finally {

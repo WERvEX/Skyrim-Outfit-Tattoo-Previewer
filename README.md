@@ -63,11 +63,10 @@ npm install
 npm run build
 cd ..
 
-# 2A. 发布标准轻量版（依赖系统已安装 .NET 10 Desktop + ASP.NET Core Runtime）
+# 2A. 发布标准轻量版（便携目录包，避免单文件自解压误报；依赖 .NET 10 Desktop + ASP.NET Core Runtime）
 dotnet publish backend/SkyrimPreview.Desktop/SkyrimPreview.Desktop.csproj `
   -c Release -r win-x64 --self-contained false `
-  -p:PublishSingleFile=true `
-  -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:PublishSingleFile=false `
   -p:DebugType=none -p:DebugSymbols=false `
   -o publish/normal
 

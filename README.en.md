@@ -63,11 +63,10 @@ npm install
 npm run build
 cd ..
 
-# 2A. Publish Standard package (requires .NET 10 Desktop + ASP.NET Core Runtime)
+# 2A. Publish Standard package (portable folder, avoids single-file AV false positives; requires .NET 10 Desktop + ASP.NET Core Runtime)
 dotnet publish backend/SkyrimPreview.Desktop/SkyrimPreview.Desktop.csproj `
   -c Release -r win-x64 --self-contained false `
-  -p:PublishSingleFile=true `
-  -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:PublishSingleFile=false `
   -p:DebugType=none -p:DebugSymbols=false `
   -o publish/normal
 
