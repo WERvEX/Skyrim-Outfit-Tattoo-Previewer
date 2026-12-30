@@ -683,6 +683,8 @@ input[type='range'] {
 }
 
 .hud-popover {
+  max-height: calc(100vh - 155px);
+  overflow-y: auto;
   width: 280px;
   padding: 12px 14px;
   border-radius: 12px;

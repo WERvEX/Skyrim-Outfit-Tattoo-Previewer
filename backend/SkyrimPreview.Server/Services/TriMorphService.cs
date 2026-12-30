@@ -20,14 +20,14 @@ public sealed class TriMorphFile
 public sealed class TriMorphService
 {
     private readonly Mo2VfsService _vfs;
-    private readonly ConcurrentDictionary<string, TriMorphFile?> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private volatile ConcurrentDictionary<string, TriMorphFile?> _cache = new(StringComparer.OrdinalIgnoreCase);
 
     public TriMorphService(Mo2VfsService vfs)
     {
         _vfs = vfs;
     }
 
-    public void ClearCache() => _cache.Clear();
+    public void ClearCache() => _cache = new(StringComparer.OrdinalIgnoreCase);
 
     public TriMorphFile? LoadTri(string virtualPath)
     {

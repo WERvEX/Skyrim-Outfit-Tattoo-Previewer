@@ -25,7 +25,7 @@ interface WardrobePanelProps {
   onEquipVariant: (pluginName: string, group: ArmorItemGroup, variant: ArmorVariantInfo) => void
   onUnequip: (formKey: string) => void
   onUnequipPlugin: (pluginName: string) => void
-  onEquipFullSet: (detail: ArmorPluginDetail) => void
+  onEquipFullSet: (detail: Promise<ArmorPluginDetail | null>) => void
 }
 
 const PAGE_SIZE_OPTIONS = [20, 30, 50, 100]
@@ -132,11 +132,9 @@ export function WardrobePanel({
 
   const handleFullSetClick = async (e: React.MouseEvent, pluginName: string) => {
     e.stopPropagation()
-    const detail = await ensureDetail(pluginName)
-    if (detail) {
-      setExpanded((prev) => ({ ...prev, [pluginName]: true }))
-      onEquipFullSet(detail)
-    }
+    const request = ensureDetail(pluginName)
+    onEquipFullSet(request)
+    if (await request) setExpanded((prev) => ({ ...prev, [pluginName]: true }))
   }
 
   const handleUnequipPluginClick = (e: React.MouseEvent, pluginName: string) => {

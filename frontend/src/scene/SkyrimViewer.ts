@@ -1,3 +1,9 @@
+import { StudioEffects } from './StudioEffects'
+import { applyEmission, configureSurface } from './Surface'
+import { LoadQueue } from './LoadQueue'
+import { qualities, type Quality } from './Quality'
+import { ResourceCache } from './ResourceCache'
+import { assetUrl } from '../api/client'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
@@ -80,10 +86,26 @@ export class SkyrimViewer {
   private readonly gridHelper: THREE.GridHelper
 
   private readonly partGroups = new Map<string, THREE.Group>()
-  private readonly textureCache = new Map<string, Promise<THREE.Texture | null>>()
-  private readonly imageCache = new Map<string, Promise<HTMLImageElement | null>>()
+  private readonly textureCache = new ResourceCache<THREE.Texture>(
+    384 * 1024 ** 2,
+    (tex) => Math.ceil(tex.image.width * tex.image.height * 4 * 4 / 3),
+    (tex) => tex.dispose(),
+  )
+  private readonly imageCache = new ResourceCache<HTMLImageElement>(
+    96 * 1024 ** 2, (img) => img.naturalWidth * img.naturalHeight * 4,
+  )
+  private readonly pending = new Map<string, symbol>()
+  private readonly visibility = new Map<string, boolean>()
+  private presetHairVisible = true
+  private readonly leases = new WeakMap<THREE.Group, Set<() => void>>()
   private readonly compositeTextures = new Map<string, THREE.CanvasTexture>()
-  private readonly compositeGen = new Map<string, number>()
+  private readonly compositeGen = new Map<string, symbol>()
+  private readonly loads = new LoadQueue(6)
+  private quality: Quality = 'balanced'
+  private effects: StudioEffects | null = null
+  private frameCount = 0
+  private shadowPasses = 0
+  private shadowDirty = true
   private readonly textureLoader = new THREE.TextureLoader()
   private readonly resizeObserver: ResizeObserver
 
@@ -92,10 +114,14 @@ export class SkyrimViewer {
   private readonly fillLight: THREE.DirectionalLight
   private readonly rimLight: THREE.DirectionalLight
 
-  private scratchCanvas: HTMLCanvasElement | null = null
+  private readonly tintCache = new Map<string, HTMLCanvasElement>()
+  private readonly previewTimers = new Map<TattooArea, ReturnType<typeof setTimeout>>()
   private animFrameId = 0
   private disposed = false
   private dirty = true
+  private boundsDirty = false
+  private framing: CameraPreset | null = null
+  private stopFraming = () => { this.framing = null }
   private autoRotate = false
   private wireframe = false
   private hairTintHex = '#ffffff'
@@ -117,11 +143,12 @@ export class SkyrimViewer {
       alpha: true,
       powerPreference: 'high-performance',
     })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qualities[this.quality].pixelRatio))
     this.renderer.setSize(w, h)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.02
+    this.renderer.shadowMap.autoUpdate = false
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.container.appendChild(this.renderer.domElement)
@@ -144,6 +171,7 @@ export class SkyrimViewer {
     this.controls.autoRotate = false
     this.controls.autoRotateSpeed = 1.6
     this.controls.target.set(0, 0.96, 0)
+    this.controls.addEventListener('start', this.stopFraming)
     this.controls.addEventListener('change', this.markDirty)
     this.controls.update()
 
@@ -153,7 +181,7 @@ export class SkyrimViewer {
     this.keyLight = new THREE.DirectionalLight('#fff5ea', 1.85)
     this.keyLight.position.set(2.1, 3.1, 2.8)
     this.keyLight.castShadow = true
-    this.keyLight.shadow.mapSize.set(1024, 1024)
+    this.keyLight.shadow.mapSize.setScalar(qualities[this.quality].shadow)
     this.keyLight.shadow.camera.near = 0.5
     this.keyLight.shadow.camera.far = 11
     this.keyLight.shadow.camera.left = -1.6
@@ -221,17 +249,63 @@ export class SkyrimViewer {
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
     this.renderer.setSize(w, h)
+    this.boundsDirty = true
     this.markDirty()
   }
 
   private animate = () => {
     if (this.disposed) return
     this.animFrameId = requestAnimationFrame(this.animate)
+    if (this.boundsDirty) {
+      this.boundsDirty = false
+      if (this.framing) this.setCameraPreset(this.framing)
+    }
     this.controls.update()
     if (this.dirty || this.autoRotate) {
       this.dirty = false
-      this.renderer.render(this.scene, this.camera)
+      if (this.shadowDirty && this.renderer.shadowMap.enabled) {
+        this.renderer.shadowMap.needsUpdate = true
+        this.shadowDirty = false
+        this.shadowPasses++
+      }
+      // Count all passes, including the shadow map and optional fullscreen effects.
+      this.renderer.info.autoReset = false
+      this.renderer.info.reset()
+      if (this.effects && !this.wireframe) this.effects.render(this.renderer, this.scene, this.camera)
+      else this.renderer.render(this.scene, this.camera)
+      this.frameCount++
     }
+  }
+
+  public setStudioEffects(ao: boolean, bloom: boolean) {
+    this.effects?.dispose()
+    this.effects = ao || bloom ? new StudioEffects(this.renderer, ao, bloom) : null
+    this.markDirty()
+  }
+
+  public getDiagnostics() {
+    const { memory, render } = this.renderer.info
+    let bytes = this.textureCache.sizeBytes
+    for (const tex of this.compositeTextures.values()) {
+      bytes += tex.image.width * tex.image.height * 4 * 4 / 3
+    }
+    return {
+      frames: this.frameCount, shadowPasses: this.shadowPasses, calls: render.calls,
+      textures: memory.textures, textureMiB: Math.round(bytes / 1024 ** 2),
+    }
+  }
+
+  public setQuality(quality: Quality) {
+    if (quality === this.quality) return
+    this.quality = quality
+    const config = qualities[quality]
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, config.pixelRatio))
+    const shadow = this.keyLight.shadow
+    shadow.mapSize.setScalar(config.shadow)
+    shadow.map?.dispose()
+    shadow.map = null
+    this.shadowDirty = true
+    this.markDirty()
   }
 
   public setLightingMode(mode: LightingMode) {
@@ -281,6 +355,7 @@ export class SkyrimViewer {
 
   public setLightAzimuth(degrees: number) {
     this.lightRig.rotation.y = THREE.MathUtils.degToRad(degrees)
+    this.shadowDirty = true
     this.markDirty()
   }
 
@@ -296,6 +371,7 @@ export class SkyrimViewer {
 
   public setShadowsEnabled(enabled: boolean) {
     this.renderer.shadowMap.enabled = enabled
+    this.shadowDirty = true
     this.keyLight.castShadow = enabled
     this.shadowCatcher.visible = enabled
     this.markDirty()
@@ -307,6 +383,7 @@ export class SkyrimViewer {
   }
 
   public setAutoRotate(enabled: boolean) {
+    if (enabled) this.stopFraming()
     this.autoRotate = enabled
     this.controls.autoRotate = enabled
     this.markDirty()
@@ -329,6 +406,7 @@ export class SkyrimViewer {
 
   public setWireframe(enabled: boolean) {
     this.wireframe = enabled
+    this.shadowDirty = true
     this.modelRoot.traverse((obj) => {
       if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
         obj.material.wireframe = enabled
@@ -389,7 +467,27 @@ export class SkyrimViewer {
     this.markDirty()
   }
 
+  public releaseUnusedTextures() {
+    const tintBytes = this.tintBytes()
+    this.tintCache.clear()
+    return this.textureCache.trim(0) + this.imageCache.trim(0) + tintBytes
+  }
+
+  public resetAssets() {
+    this.visibility.clear()
+    this.tattooLayers = []
+    this.compositeGen.clear()
+    this.clearAllParts()
+    this.loads.invalidate()
+    this.textureCache.clear()
+    this.imageCache.clear()
+    this.tintCache.clear()
+    for (const timer of this.previewTimers.values()) clearTimeout(timer)
+    this.previewTimers.clear()
+  }
+
   public clearAllParts() {
+    this.pending.clear()
     for (const k of Array.from(this.partGroups.keys())) {
       this.removePart(k)
     }
@@ -397,6 +495,9 @@ export class SkyrimViewer {
   }
 
   public setFacePresetHairVisible(visible: boolean) {
+    this.presetHairVisible = visible
+    this.shadowDirty = true
+    this.boundsDirty = true
     const faceGroup = this.partGroups.get('facePreset')
     if (!faceGroup) return
     faceGroup.traverse((obj) => {
@@ -408,9 +509,12 @@ export class SkyrimViewer {
   }
 
   public setPartVisible(partId: string, visible: boolean) {
+    this.visibility.set(partId, visible)
     const g = this.partGroups.get(partId)
     if (g && g.visible !== visible) {
       g.visible = visible
+      this.shadowDirty = true
+      this.boundsDirty = true
       this.markDirty()
     }
   }
@@ -418,11 +522,16 @@ export class SkyrimViewer {
   public setVerticalOffset(offsetY: number) {
     if (this.modelRoot.position.y !== offsetY) {
       this.modelRoot.position.y = offsetY
+      this.shadowDirty = true
+      this.boundsDirty = true
       this.markDirty()
     }
   }
 
   public removePartsByPrefix(prefix: string) {
+    for (const key of this.pending.keys()) {
+      if (key.startsWith(prefix)) this.pending.delete(key)
+    }
     const toRemove: string[] = []
     for (const k of this.partGroups.keys()) {
       if (k.startsWith(prefix)) toRemove.push(k)
@@ -431,20 +540,33 @@ export class SkyrimViewer {
   }
 
   public removePart(partId: string) {
+    this.pending.delete(partId)
     const old = this.partGroups.get(partId)
     if (!old) return
     this.disposeGroup(old)
     this.modelRoot.remove(old)
     this.partGroups.delete(partId)
+    this.shadowDirty = true
+    this.pruneComposites()
+    this.boundsDirty = true
     this.markDirty()
   }
 
   public async setPartMesh(
     partId: string,
     packet: ParsedMeshPacket,
-    options: { visible: boolean; isHair?: boolean; showPresetHair?: boolean; maxTexSize?: number },
+    options: { visible: boolean; isHair?: boolean; signal?: AbortSignal },
   ): Promise<PartLoadStats> {
+    const token = Symbol(partId)
+    this.pending.set(partId, token)
     const newGroup = new THREE.Group()
+    const owner = new Set<() => void>()
+    this.leases.set(newGroup, owner)
+    const checkCurrent = () => {
+      if (this.disposed || options.signal?.aborted || this.pending.get(partId) !== token) {
+        throw new DOMException('Superseded mesh', 'AbortError')
+      }
+    }
     newGroup.name = partId
     newGroup.visible = options.visible
 
@@ -452,187 +574,214 @@ export class SkyrimViewer {
     let totalTris = 0
     const useHairOverride = this.hairTintHex.toLowerCase() !== '#ffffff'
 
-    for (const sh of packet.shapes) {
-      const geo = new THREE.BufferGeometry()
-      geo.setAttribute('position', new THREE.BufferAttribute(sh.positions, 3))
-      geo.setAttribute('normal', new THREE.BufferAttribute(sh.normals, 3))
-      geo.setAttribute('uv', new THREE.BufferAttribute(sh.uvs, 2))
-      geo.setIndex(new THREE.BufferAttribute(sh.indices, 1))
-      geo.computeBoundingSphere()
-
-      totalVerts += sh.header.vertexCount
-      totalTris += Math.floor(sh.header.indexCount / 3)
-
-      const isHairMesh = Boolean(options.isHair || sh.header.isHair)
-      const isHairTintable = isHairMesh && !sh.header.isHairAccessory
-      const isEyeMesh = Boolean(sh.header.isEye)
-      const isSkinMesh = sh.header.isSkin && !isEyeMesh
-      const normZoneEarly = normalizeSkinZone(sh.header.skinZone)
-      const isFaceSkin = isSkinMesh && (normZoneEarly === 'face' || partId === 'facePreset' || partId === 'head')
-      const side =
-        sh.header.doubleSided || sh.header.alphaTest || isHairMesh ? THREE.DoubleSide : THREE.FrontSide
-
-      const gloss = sh.header.glossiness ?? 32
-      const spec = sh.header.specularStrength ?? 0.3
-      const hasEnv = Boolean(sh.header.hasEnvMap)
-      const envScale = sh.header.envMapScale ?? 1.0
-
-      let mat: THREE.MeshStandardMaterial
-      if (isEyeMesh) {
-        mat = new THREE.MeshPhysicalMaterial({
-          color: '#ffffff',
-          roughness: 0.08,
-          metalness: 0.0,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.04,
-          envMapIntensity: 1.5,
-          wireframe: this.wireframe,
-          side,
-        })
-      } else if (isSkinMesh) {
-        mat = new THREE.MeshPhysicalMaterial({
-          color: '#ffffff',
-          roughness: 0.62,
-          metalness: 0.0,
-          clearcoat: 0.0,
-          sheen: 0.32,
-          sheenRoughness: 0.68,
-          sheenColor: new THREE.Color('#ffdcc8'),
-          envMapIntensity: 0.5,
-          wireframe: this.wireframe,
-          side,
-        })
-        const skinB = isFaceSkin ? this.faceSkinBrightness : this.bodySkinBrightness
-        mat.color.setRGB(skinB, skinB, skinB)
-      } else if (!isHairMesh && hasEnv) {
-        mat = new THREE.MeshPhysicalMaterial({
-          color: '#ffffff',
-          metalness: Math.max(0.2, Math.min(0.78, 0.25 + envScale * 0.25)),
-          roughness: Math.max(0.16, Math.min(0.52, 0.65 - Math.log2(Math.max(2, gloss)) * 0.06)),
-          clearcoat: 0.18,
-          clearcoatRoughness: 0.32,
-          envMapIntensity: 1.25,
-          wireframe: this.wireframe,
-          side,
-        })
-      } else if (isHairMesh) {
-        mat = new THREE.MeshStandardMaterial({
-          color: '#ffffff',
-          roughness: 0.46,
-          metalness: 0.04,
-          envMapIntensity: 0.75,
-          wireframe: this.wireframe,
-          side,
-        })
-      } else {
-        mat = new THREE.MeshStandardMaterial({
-          color: '#ffffff',
-          roughness: Math.max(0.34, Math.min(0.78, 0.82 - Math.min(1, spec) * 0.28)),
-          metalness: 0.04,
-          envMapIntensity: 0.65,
-          wireframe: this.wireframe,
-          side,
-        })
-      }
-
-      if (isHairTintable && useHairOverride) {
-        mat.color.set(this.hairTintHex)
-      } else if (!isSkinMesh && sh.header.tintRgb) {
-        const [r, g, b] = sh.header.tintRgb
-        mat.color.setRGB(Math.min(1, r), Math.min(1, g), Math.min(1, b), THREE.SRGBColorSpace)
-      } else if (!isSkinMesh && sh.header.tintHex) {
-        mat.color.set(sh.header.tintHex)
-      }
-
-      if (isEyeMesh) {
-        // Keep eyeballs opaque with depth write to prevent z-sorting artifacts on CharGen presets.
-        mat.transparent = false
-        mat.depthWrite = true
-      } else if (sh.header.alphaTest && !sh.header.alphaBlend) {
-        mat.alphaTest = Math.max(0.05, Math.min(0.85, sh.header.alphaThreshold || 0.35))
-        mat.transparent = false
-        mat.depthWrite = true
-      } else if (sh.header.alphaBlend) {
-        mat.transparent = true
-        mat.opacity = sh.header.opacity
-        mat.alphaTest = sh.header.alphaTest ? Math.min(sh.header.alphaThreshold || 0.05, 0.08) : 0.01
-        mat.depthWrite = false
-      } else if (sh.header.opacity < 0.99) {
-        mat.transparent = true
-        mat.opacity = sh.header.opacity
-        mat.depthWrite = true
-      } else if (options.isHair) {
-        mat.alphaTest = 0.25
-        mat.depthWrite = true
-      }
-
-      if (sh.header.depthWriteOverride !== undefined) {
-        mat.depthWrite = sh.header.depthWriteOverride
-        if (mat.transparent && mat.depthWrite) {
-          // Discard fully transparent cutouts (e.g. fishnet gaps) before writing depth.
-          mat.alphaTest = Math.max(mat.alphaTest || 0, 0.12)
-        }
-      }
-
-      let baseTex: THREE.Texture | null = null
-      let baseTexUrl: string | null = null
-      const maxSize = options.maxTexSize ?? 2048
-
+    try {
+      checkCurrent()
       const texPromises: Promise<void>[] = []
-      if (sh.header.diffusePath) {
-        baseTexUrl = this.buildTextureUrl(sh.header.diffusePath, sh.header.tintMaskPath, sh.header.alphaMaskPath, maxSize)
-        texPromises.push(
-          this.loadTexture(sh.header.diffusePath, sh.header.tintMaskPath, sh.header.alphaMaskPath, maxSize, true).then(
-            (tex) => {
-              baseTex = tex
-              if (tex) {
-                mat.map = tex
+      const config = qualities[this.quality]
+      for (const sh of packet.shapes) {
+        const geo = new THREE.BufferGeometry()
+        geo.setAttribute('position', new THREE.BufferAttribute(sh.positions, 3))
+        geo.setAttribute('normal', new THREE.BufferAttribute(sh.normals, 3))
+        geo.setAttribute('uv', new THREE.BufferAttribute(sh.uvs, 2))
+        geo.setIndex(new THREE.BufferAttribute(sh.indices, 1))
+        geo.computeBoundingSphere()
+
+        totalVerts += sh.header.vertexCount
+        totalTris += Math.floor(sh.header.indexCount / 3)
+
+        const isHairMesh = Boolean(options.isHair || sh.header.isHair)
+        const isHairTintable = isHairMesh && !sh.header.isHairAccessory
+        const isEyeMesh = Boolean(sh.header.isEye)
+        const isSkinMesh = sh.header.isSkin && !isEyeMesh
+        const normZoneEarly = normalizeSkinZone(sh.header.skinZone)
+        const isFaceSkin = isSkinMesh && (normZoneEarly === 'face' || partId === 'facePreset' || partId === 'head')
+        const side =
+          sh.header.doubleSided || sh.header.alphaTest || isHairMesh ? THREE.DoubleSide : THREE.FrontSide
+
+        const gloss = sh.header.glossiness ?? 32
+        const spec = sh.header.specularStrength ?? 0.3
+        const hasEnv = Boolean(sh.header.hasEnvMap)
+        const envScale = sh.header.envMapScale ?? 1.0
+
+        let mat: THREE.MeshStandardMaterial
+        if (isEyeMesh) {
+          mat = new THREE.MeshPhysicalMaterial({
+            color: '#ffffff',
+            roughness: 0.08,
+            metalness: 0.0,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.04,
+            envMapIntensity: 1.5,
+            wireframe: this.wireframe,
+            side,
+          })
+        } else if (isSkinMesh) {
+          mat = new THREE.MeshPhysicalMaterial({
+            color: '#ffffff',
+            roughness: 0.62,
+            metalness: 0.0,
+            clearcoat: 0.0,
+            sheen: 0.32,
+            sheenRoughness: 0.68,
+            sheenColor: new THREE.Color('#ffdcc8'),
+            envMapIntensity: 0.5,
+            wireframe: this.wireframe,
+            side,
+          })
+          const skinB = isFaceSkin ? this.faceSkinBrightness : this.bodySkinBrightness
+          mat.color.setRGB(skinB, skinB, skinB)
+        } else if (!isHairMesh && hasEnv) {
+          mat = new THREE.MeshPhysicalMaterial({
+            color: '#ffffff',
+            metalness: Math.max(0.2, Math.min(0.78, 0.25 + envScale * 0.25)),
+            roughness: Math.max(0.16, Math.min(0.52, 0.65 - Math.log2(Math.max(2, gloss)) * 0.06)),
+            clearcoat: 0.18,
+            clearcoatRoughness: 0.32,
+            envMapIntensity: 1.25,
+            wireframe: this.wireframe,
+            side,
+          })
+        } else if (isHairMesh) {
+          mat = new THREE.MeshPhysicalMaterial({
+            color: '#ffffff',
+            roughness: 0.46,
+            metalness: 0.04,
+            envMapIntensity: 0.75,
+            wireframe: this.wireframe,
+            side,
+          })
+        } else {
+          mat = new THREE.MeshPhysicalMaterial({
+            color: '#ffffff',
+            roughness: Math.max(0.34, Math.min(0.78, 0.82 - Math.min(1, spec) * 0.28)),
+            metalness: 0.04,
+            envMapIntensity: 0.65,
+            wireframe: this.wireframe,
+            side,
+          })
+        }
+
+        configureSurface(mat, sh.header, isSkinMesh, isHairMesh, this.quality !== 'low')
+        if (isHairTintable && useHairOverride) {
+          mat.color.set(this.hairTintHex)
+        } else if (!isSkinMesh && sh.header.tintRgb) {
+          const [r, g, b] = sh.header.tintRgb
+          mat.color.setRGB(Math.min(1, r), Math.min(1, g), Math.min(1, b), THREE.SRGBColorSpace)
+        } else if (!isSkinMesh && sh.header.tintHex) {
+          mat.color.set(sh.header.tintHex)
+        }
+
+        if (isEyeMesh) {
+          // Keep eyeballs opaque with depth write to prevent z-sorting artifacts on CharGen presets.
+          mat.transparent = false
+          mat.depthWrite = true
+        } else if (sh.header.alphaTest && !sh.header.alphaBlend) {
+          mat.alphaTest = Math.max(0.05, Math.min(0.85, sh.header.alphaThreshold || 0.35))
+          mat.transparent = false
+          mat.depthWrite = true
+        } else if (sh.header.alphaBlend) {
+          mat.transparent = true
+          mat.opacity = sh.header.opacity
+          mat.alphaTest = sh.header.alphaTest ? Math.max(0.01, sh.header.alphaThreshold) : 0.01
+          mat.depthWrite = false
+        } else if (sh.header.opacity < 0.99) {
+          mat.transparent = true
+          mat.opacity = sh.header.opacity
+          mat.depthWrite = false
+        } else if (isHairTintable) {
+          mat.alphaTest = 0.25
+          mat.depthWrite = true
+        }
+
+        if (sh.header.depthWriteOverride != null) {
+          mat.depthWrite = sh.header.depthWriteOverride
+          if (mat.transparent && mat.depthWrite) {
+            // Discard fully transparent cutouts (e.g. fishnet gaps) before writing depth.
+            mat.alphaTest = Math.max(mat.alphaTest || 0, 0.12)
+          }
+        }
+
+        // Smooth cutout edges with MSAA. Blended surfaces retain fractional alpha.
+        mat.alphaToCoverage = !mat.transparent && mat.alphaTest > 0
+        const mesh = new THREE.Mesh(geo, mat)
+        newGroup.add(mesh)
+        mesh.userData.baseTexture = null
+        let baseTexUrl: string | null = null
+        const maxSize = config.diffuse
+        if (sh.header.diffusePath) {
+          baseTexUrl = this.buildTextureUrl(sh.header.diffusePath, sh.header.tintMaskPath, sh.header.alphaMaskPath, maxSize)
+          texPromises.push(
+            this.loadTexture(sh.header.diffusePath, sh.header.tintMaskPath, sh.header.alphaMaskPath, maxSize, true, owner).then(
+              (tex) => {
+                mesh.userData.baseTexture = tex
+                if (tex) {
+                  mat.map = tex
+                  mat.needsUpdate = true
+                }
+              },
+            ),
+          )
+        }
+
+        const h = sh.header
+        if (h.glowPath) {
+          texPromises.push(this.loadTexture(h.glowPath, undefined, undefined, maxSize, true, owner)
+            .then((map) => applyEmission(mat, h, map)))
+        } else {
+          applyEmission(mat, h, null)
+        }
+        if (h.environmentMaskPath && h.hasEnvMap) {
+          texPromises.push(this.loadTexture(h.environmentMaskPath, undefined, undefined, config.normal, false, owner)
+            .then((map) => { mat.metalnessMap = map }))
+        }
+        if (h.specularPath && mat instanceof THREE.MeshPhysicalMaterial && this.quality !== 'low') {
+          texPromises.push(this.loadTexture(h.specularPath, undefined, undefined, config.normal, false, owner)
+            .then((map) => { mat.specularColorMap = map }))
+        }
+        if (sh.header.normalPath && !isEyeMesh && (!isSkinMesh || this.quality !== 'low')) {
+          texPromises.push(
+            this.loadTexture(sh.header.normalPath, undefined, undefined, config.normal, false, owner).then((nTex) => {
+              if (nTex) {
+                mat.normalMap = nTex
+                mat.normalScale.set(0.7, 0.7)
                 mat.needsUpdate = true
               }
-            },
-          ),
-        )
-      }
+            }),
+          )
+        }
 
-      if (sh.header.normalPath && !isSkinMesh && !isHairMesh && !isEyeMesh) {
-        texPromises.push(
-          this.loadTexture(sh.header.normalPath, undefined, undefined, Math.min(1024, maxSize), false).then((nTex) => {
-            if (nTex) {
-              mat.normalMap = nTex
-              mat.normalScale.set(0.7, 0.7)
-              mat.needsUpdate = true
-            }
-          }),
-        )
+        mesh.name = sh.header.name
+        mesh.renderOrder = sh.header.renderOrder ?? 0
+        // Cast soft floor shadows from opaque body/clothing; avoid blocky alpha-card shadows & face self-shadow acne.
+        mesh.castShadow = !mat.transparent && !isHairMesh && !sh.header.alphaTest
+        mesh.receiveShadow = false
+        mesh.userData.isSkin = isSkinMesh
+        mesh.userData.isFaceSkin = isFaceSkin
+        mesh.userData.isHair = isHairMesh
+        mesh.userData.isHairTintable = isHairTintable
+        mesh.userData.defaultTintRgb = sh.header.tintRgb ?? null
+        const normZone = normalizeSkinZone(sh.header.skinZone)
+        mesh.userData.skinZone = normZone
+        mesh.userData.baseTextureUrl = baseTexUrl
+        if (partId === 'facePreset' && isHairMesh && !this.presetHairVisible) {
+          mesh.visible = false
+        }
       }
-
       await Promise.all(texPromises)
-
-      const mesh = new THREE.Mesh(geo, mat)
-      mesh.name = sh.header.name
-      mesh.renderOrder = sh.header.renderOrder ?? 0
-      // Cast soft floor shadows from opaque body/clothing; avoid blocky alpha-card shadows & face self-shadow acne.
-      mesh.castShadow = !mat.transparent && !isHairMesh && !sh.header.alphaTest
-      mesh.receiveShadow = false
-      mesh.userData.isSkin = isSkinMesh
-      mesh.userData.isFaceSkin = isFaceSkin
-      mesh.userData.isHair = isHairMesh
-      mesh.userData.isHairTintable = isHairTintable
-      mesh.userData.defaultTintRgb = sh.header.tintRgb ?? null
-      const normZone = normalizeSkinZone(sh.header.skinZone)
-      mesh.userData.skinZone = normZone
-      mesh.userData.baseTexture = baseTex
-      mesh.userData.baseTextureUrl = baseTexUrl
-      if (partId === 'facePreset' && isHairMesh && options.showPresetHair === false) {
-        mesh.visible = false
-      }
-      newGroup.add(mesh)
+      checkCurrent()
+    } catch (error) {
+      if (this.pending.get(partId) === token) this.pending.delete(partId)
+      this.disposeGroup(newGroup)
+      throw error
     }
 
+    newGroup.visible = this.visibility.get(partId) ?? options.visible
+    this.boundsDirty = true
     // Swap atomically so the character doesn't blink blank during preset changes.
     this.removePart(partId)
     this.partGroups.set(partId, newGroup)
     this.modelRoot.add(newGroup)
+    this.shadowDirty = true
     this.markDirty()
 
     const touchedZones = new Set<TattooArea>()
@@ -660,19 +809,32 @@ export class SkyrimViewer {
   }
 
   public setCameraPreset(preset: CameraPreset) {
-    const box = new THREE.Box3().setFromObject(this.modelRoot)
-    const hasBounds = !box.isEmpty() && Number.isFinite(box.min.y)
-    const minY = hasBounds ? box.min.y : 0
-    const maxY = hasBounds ? box.max.y : 1.9
-    const height = Math.max(0.5, maxY - minY)
-    const center = new THREE.Vector3(0, minY + height * 0.5, 0)
-    if (hasBounds) {
-      box.getCenter(center)
-    }
+    this.framing = this.autoRotate ? null : preset
+    this.boundsDirty = false
+    this.modelRoot.updateWorldMatrix(true, true)
+    const box = new THREE.Box3()
+    const tmp = new THREE.Box3()
+    this.modelRoot.traverseVisible((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return
+      if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox()
+      box.union(tmp.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld))
+    })
+    if (box.isEmpty() || !Number.isFinite(box.min.y)) return
+    const center = box.getCenter(new THREE.Vector3())
+    const size = box.getSize(new THREE.Vector3())
+    const minY = box.min.y
+    const maxY = box.max.y
+    const height = Math.max(0.5, size.y)
 
-    if (preset === 'full') {
-      this.controls.target.set(center.x, minY + height * 0.52, center.z)
-      this.camera.position.set(center.x, minY + height * 0.58, center.z + height * 1.72)
+    if (preset === 'full' || preset === 'back') {
+      const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.getEffectiveFOV() / 2))
+      const distance = size.z / 2 + 1.08 * Math.max(height, size.x / this.camera.aspect) / (2 * tan)
+      this.controls.maxDistance = Math.max(8, distance * 1.2)
+      this.camera.far = Math.max(50, this.controls.maxDistance + size.length())
+      this.camera.updateProjectionMatrix()
+      this.controls.target.copy(center)
+      this.camera.position.copy(center)
+      this.camera.position.z += preset === 'back' ? -distance : distance
     } else if (preset === 'upper') {
       this.controls.target.set(center.x, minY + height * 0.72, center.z)
       this.camera.position.set(center.x, minY + height * 0.75, center.z + height * 0.78)
@@ -680,24 +842,77 @@ export class SkyrimViewer {
       const headY = maxY - height * 0.1
       this.controls.target.set(center.x, headY, center.z)
       this.camera.position.set(center.x, headY + 0.02, center.z + height * 0.34)
-    } else if (preset === 'back') {
-      this.controls.target.set(center.x, minY + height * 0.52, center.z)
-      this.camera.position.set(center.x, minY + height * 0.58, center.z - height * 1.72)
     }
     this.controls.update()
     this.markDirty()
   }
 
   public async setTattooLayers(layers: TattooLayer[]) {
+    const prev = this.tattooLayers
     this.tattooLayers = layers
     const zones: TattooArea[] = ['body', 'face', 'hands', 'feet']
-    await Promise.all(zones.map((z) => this.recompositeZone(z)))
-    this.markDirty()
+    await Promise.all(zones.map(async (zone) => {
+      const matches = (l: TattooLayer) => l.area === zone && l.visible && l.opacity > 0.001
+      const before = prev.filter(matches)
+      const after = layers.filter(matches)
+      // React updates layers immutably. Changes in other zones preserve identity and order.
+      if (before.length === after.length && before.every((l, i) => l === after[i])) return
+      clearTimeout(this.previewTimers.get(zone))
+      this.previewTimers.delete(zone)
+      const preview = after.length > 0 && before.length === after.length &&
+        before.every((l, i) => l.uid === after[i].uid && l.texturePath === after[i].texturePath)
+      if (preview) {
+        this.previewTimers.set(zone, setTimeout(() => {
+          this.previewTimers.delete(zone)
+          void this.recompositeZone(zone)
+        }, 140))
+      }
+      await this.recompositeZone(zone, preview)
+    }))
   }
 
-  private async recompositeZone(zone: TattooArea) {
+  private tintBytes() {
+    let bytes = 0
+    for (const canvas of this.tintCache.values()) bytes += canvas.width * canvas.height * 4
+    return bytes
+  }
+
+  private tintedLayer(layer: TattooLayer, image: HTMLImageElement, w: number, h: number) {
+    if (layer.color.toLowerCase() === '#ffffff' && layer.tintMode === 'multiply') return image
+    // Opacity is applied when blending, so slider changes reuse the tinted pixels.
+    const key = JSON.stringify([image.src, layer.tintMode, layer.color, w, h])
+    let canvas = this.tintCache.get(key)
+    if (canvas) {
+      this.tintCache.delete(key)
+      this.tintCache.set(key, canvas)
+      return canvas
+    }
+    canvas = document.createElement('canvas')
+    canvas.width = w
+    canvas.height = h
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return image
+    ctx.drawImage(image, 0, 0, w, h)
+    ctx.globalCompositeOperation = layer.tintMode === 'solid' ? 'source-in' : 'multiply'
+    ctx.fillStyle = layer.color
+    ctx.fillRect(0, 0, w, h)
+    if (layer.tintMode === 'multiply') {
+      ctx.globalCompositeOperation = 'destination-in'
+      ctx.drawImage(image, 0, 0, w, h)
+    }
+    this.tintCache.set(key, canvas)
+    let bytes = this.tintBytes()
+    for (const [oldKey, old] of this.tintCache) {
+      if (bytes <= 32 * 1024 ** 2) break
+      bytes -= old.width * old.height * 4
+      this.tintCache.delete(oldKey)
+    }
+    return canvas
+  }
+
+  private async recompositeZone(zone: TattooArea, preview = false) {
     if (this.disposed) return
-    const nextGen = (this.compositeGen.get(zone) ?? 0) + 1
+    const nextGen = Symbol(zone)
     this.compositeGen.set(zone, nextGen)
 
     const meshes: THREE.Mesh[] = []
@@ -716,6 +931,8 @@ export class SkyrimViewer {
           m.material.needsUpdate = true
         }
       }
+      this.pruneComposites()
+      if (!this.tattooLayers.length) this.tintCache.clear()
       this.markDirty()
       return
     }
@@ -732,18 +949,18 @@ export class SkyrimViewer {
       list.push(m)
     }
 
-    const tatMaxSize = zone === 'body' ? 2048 : 1024
+    const tatMaxSize = Math.min(qualities[this.quality].diffuse, zone === 'body' ? 2048 : 1024)
     const tatImages = await Promise.all(
       activeLayers.map((l) => this.loadImage(this.buildTextureUrl(l.texturePath, undefined, undefined, tatMaxSize))),
     )
     if (this.disposed || this.compositeGen.get(zone) !== nextGen) return
 
     for (const [baseUrl, groupMeshes] of byUrl.entries()) {
-      const baseImg = await this.loadImage(baseUrl)
+      const baseImg = groupMeshes[0].userData.baseTexture?.image ?? await this.loadImage(baseUrl)
       if (this.disposed || this.compositeGen.get(zone) !== nextGen) return
-      if (!baseImg) continue
+      if (!baseImg || !groupMeshes.some((m) => m.parent?.parent === this.modelRoot)) continue
 
-      const maxDim = zone === 'body' ? 2048 : 1024
+      const maxDim = preview ? 512 : tatMaxSize
       const natW = baseImg.naturalWidth || 1024
       const natH = baseImg.naturalHeight || 1024
       const scale = Math.min(1, maxDim / Math.max(natW, natH))
@@ -752,15 +969,12 @@ export class SkyrimViewer {
 
       const compKey = `${zone}|${baseUrl}`
       let compTex = this.compositeTextures.get(compKey)
-      let canvas: HTMLCanvasElement
-      if (compTex && compTex.image instanceof HTMLCanvasElement) {
-        canvas = compTex.image
-        if (canvas.width !== W || canvas.height !== H) {
-          canvas.width = W
-          canvas.height = H
-        }
-      } else {
-        canvas = document.createElement('canvas')
+      if (compTex && (compTex.image.width !== W || compTex.image.height !== H)) {
+        compTex.dispose()
+        compTex = undefined
+      }
+      if (!compTex) {
+        const canvas = document.createElement('canvas')
         canvas.width = W
         canvas.height = H
         compTex = new THREE.CanvasTexture(canvas)
@@ -772,7 +986,7 @@ export class SkyrimViewer {
         this.compositeTextures.set(compKey, compTex)
       }
 
-      const ctx = canvas.getContext('2d')
+      const ctx = (compTex.image as HTMLCanvasElement).getContext('2d')
       if (!ctx) continue
       ctx.globalCompositeOperation = 'source-over'
       ctx.globalAlpha = 1
@@ -784,41 +998,8 @@ export class SkyrimViewer {
         const tatImg = tatImages[i]
         if (!tatImg) continue
 
-        const isUntinted = layer.color.toLowerCase() === '#ffffff' && layer.tintMode === 'multiply'
-        if (isUntinted) {
-          ctx.globalCompositeOperation = 'source-over'
-          ctx.globalAlpha = Math.max(0, Math.min(1, layer.opacity))
-          ctx.drawImage(tatImg, 0, 0, W, H)
-        } else {
-          // Reuse a single scratch canvas to avoid allocating huge buffers on every slider tick.
-          if (!this.scratchCanvas) this.scratchCanvas = document.createElement('canvas')
-          if (this.scratchCanvas.width !== W || this.scratchCanvas.height !== H) {
-            this.scratchCanvas.width = W
-            this.scratchCanvas.height = H
-          }
-          const sctx = this.scratchCanvas.getContext('2d')
-          if (!sctx) continue
-          sctx.globalCompositeOperation = 'source-over'
-          sctx.globalAlpha = 1
-          sctx.clearRect(0, 0, W, H)
-          sctx.drawImage(tatImg, 0, 0, W, H)
-
-          if (layer.tintMode === 'solid') {
-            sctx.globalCompositeOperation = 'source-in'
-            sctx.fillStyle = layer.color
-            sctx.fillRect(0, 0, W, H)
-          } else {
-            sctx.globalCompositeOperation = 'multiply'
-            sctx.fillStyle = layer.color
-            sctx.fillRect(0, 0, W, H)
-            sctx.globalCompositeOperation = 'destination-in'
-            sctx.drawImage(tatImg, 0, 0, W, H)
-          }
-
-          ctx.globalCompositeOperation = 'source-over'
-          ctx.globalAlpha = Math.max(0, Math.min(1, layer.opacity))
-          ctx.drawImage(this.scratchCanvas, 0, 0, W, H)
-        }
+        ctx.globalAlpha = Math.max(0, Math.min(1, layer.opacity))
+        ctx.drawImage(this.tintedLayer(layer, tatImg, W, H), 0, 0, W, H)
       }
 
       ctx.globalAlpha = 1
@@ -845,22 +1026,17 @@ export class SkyrimViewer {
     const params = new URLSearchParams({ path: virtualPath, maxSize: String(maxSize) })
     if (tintMaskPath) params.set('tintMask', tintMaskPath)
     if (alphaMaskPath) params.set('alphaMask', alphaMaskPath)
-    return `/api/texture?${params.toString()}`
+    return assetUrl('/api/texture', params)
   }
 
   private loadImage(url: string): Promise<HTMLImageElement | null> {
-    const existing = this.imageCache.get(url)
-    if (existing) return existing
-
-    const promise = new Promise<HTMLImageElement | null>((resolve) => {
+    return this.imageCache.acquire(url, () => this.loads.run(() => new Promise<HTMLImageElement | null>((resolve) => {
       const img = new Image()
       img.crossOrigin = 'anonymous'
       img.onload = () => resolve(img)
       img.onerror = () => resolve(null)
       img.src = url
-    })
-    this.imageCache.set(url, promise)
-    return promise
+    })))
   }
 
   private loadTexture(
@@ -869,13 +1045,11 @@ export class SkyrimViewer {
     alphaMaskPath: string | undefined,
     maxSize: number,
     isSrgb: boolean,
+    owner: Set<() => void>,
   ): Promise<THREE.Texture | null> {
-    const url = this.buildTextureUrl(virtualPath, tintMaskPath, alphaMaskPath, maxSize)
+    const url = this.buildTextureUrl(virtualPath, tintMaskPath, alphaMaskPath, maxSize) + (isSrgb ? '' : '&usage=data')
     const cacheKey = `${isSrgb ? 'c' : 'n'}|${url}`
-    const existing = this.textureCache.get(cacheKey)
-    if (existing) return existing
-
-    const promise = new Promise<THREE.Texture | null>((resolve) => {
+    return this.textureCache.acquire(cacheKey, () => this.loads.run(() => new Promise<THREE.Texture | null>((resolve) => {
       this.textureLoader.load(
         url,
         (tex) => {
@@ -891,13 +1065,25 @@ export class SkyrimViewer {
         undefined,
         () => resolve(null),
       )
-    })
+    })), owner)
+  }
 
-    this.textureCache.set(cacheKey, promise)
-    return promise
+  private pruneComposites() {
+    if (!this.compositeTextures.size) return
+    const used = new Set<THREE.Texture>()
+    this.modelRoot.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material.map) used.add(obj.material.map)
+    })
+    for (const [key, tex] of this.compositeTextures) {
+      if (used.has(tex)) continue
+      tex.dispose()
+      this.compositeTextures.delete(key)
+    }
   }
 
   private disposeGroup(group: THREE.Group) {
+    this.leases.get(group)?.forEach((release) => release())
+    this.leases.delete(group)
     group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         obj.geometry.dispose()
@@ -914,22 +1100,24 @@ export class SkyrimViewer {
     this.disposed = true
     cancelAnimationFrame(this.animFrameId)
     this.resizeObserver.disconnect()
+    this.controls.removeEventListener('start', this.stopFraming)
     this.controls.removeEventListener('change', this.markDirty)
     this.controls.dispose()
     for (const g of this.partGroups.values()) {
       this.disposeGroup(g)
     }
     this.partGroups.clear()
-    for (const p of this.textureCache.values()) {
-      p.then((t) => t?.dispose())
-    }
+    this.pending.clear()
+    this.loads.invalidate()
     this.textureCache.clear()
     for (const ct of this.compositeTextures.values()) {
       ct.dispose()
     }
     this.compositeTextures.clear()
     this.imageCache.clear()
-    this.scratchCanvas = null
+    this.tintCache.clear()
+    for (const timer of this.previewTimers.values()) clearTimeout(timer)
+    this.previewTimers.clear()
 
     this.floorMesh.geometry.dispose()
     ;(this.floorMesh.material as THREE.Material).dispose()
@@ -942,8 +1130,10 @@ export class SkyrimViewer {
       this.gridHelper.material.dispose()
     }
 
+    this.keyLight.shadow.dispose()
     this.envRT.dispose()
     this.pmremGenerator.dispose()
+    this.effects?.dispose()
     this.renderer.dispose()
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement)

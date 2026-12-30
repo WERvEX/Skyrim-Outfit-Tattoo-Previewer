@@ -49,7 +49,8 @@ public sealed record ShapeTextureOverride(
     string? DiffusePath,
     string? NormalPath,
     string? GlowPath,
-    string? AlphaMaskPath);
+    string? AlphaMaskPath,
+    string? EnvironmentMaskPath);
 
 public sealed record ResolvedArmatureMesh(
     string NifPath,
