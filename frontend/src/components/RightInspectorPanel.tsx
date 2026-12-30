@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { qualities, type Quality } from '../scene/Quality'
+import { useEffect, useState } from 'react'
 import type {
   CharacterPartInfo,
   FacePresetSummary,
@@ -7,7 +8,7 @@ import type {
   StatusResponse,
   TattooArea,
 } from '../api/client'
-import type { PartLoadStats, TattooLayer } from '../scene/SkyrimViewer'
+import type { SkyrimViewer, PartLoadStats, TattooLayer } from '../scene/SkyrimViewer'
 import type { EquippedArmorItem } from './WardrobePanel'
 
 const AREA_LABEL: Record<TattooArea, string> = {
@@ -75,7 +76,12 @@ interface RightInspectorPanelProps {
   onFaceSkinBrightnessChange: (val: number) => void
   bodySkinBrightness: number
   onBodySkinBrightnessChange: (val: number) => void
+  quality: Quality
+  onQualityChange: (quality: Quality) => void
+  viewer: SkyrimViewer | null
   onOpenSetup: () => void
+  onReleaseTextures: () => number
+  switchingProfile: boolean
 
   visibleBaseParts: CharacterPartInfo[]
   visibility: Record<string, boolean>
@@ -132,7 +138,10 @@ export function RightInspectorPanel({
   onFaceSkinBrightnessChange,
   bodySkinBrightness,
   onBodySkinBrightnessChange,
+  quality, onQualityChange, viewer,
   onOpenSetup,
+  onReleaseTextures,
+  switchingProfile,
   visibleBaseParts,
   visibility,
   isBasePartCovered,
@@ -141,7 +150,9 @@ export function RightInspectorPanel({
   totals,
   lastLoadMs,
 }: RightInspectorPanelProps) {
-  const [rightTab, setRightTab] = useState<'loadout' | 'appearance'>('loadout')
+  const [showStats, setShowStats] = useState(false)
+  const [released, setReleased] = useState<number | null>(null)
+  const [rightTab, setRightTab] = useState<'loadout' | 'appearance' | 'settings'>('loadout')
   const equippedList = Object.values(equipped)
 
   return (
@@ -171,7 +182,7 @@ export function RightInspectorPanel({
         </div>
       </div>
 
-      <div className="tabs tabs-2">
+      <div className="tabs">
         <button
           type="button"
           className={`tab-btn${rightTab === 'loadout' ? ' active' : ''}`}
@@ -186,9 +197,16 @@ export function RightInspectorPanel({
         >
           身形外观
         </button>
+        <button
+          type="button"
+          className={`tab-btn${rightTab === 'settings' ? ' active' : ''}`}
+          onClick={() => setRightTab('settings')}
+        >
+          设置
+        </button>
       </div>
 
-      <div className="sidebar-right-body">
+      <div key={rightTab} className="sidebar-right-body">
         {rightTab === 'loadout' ? (
           <>
             {/* Section 1: Equipped Outfit */}
@@ -362,7 +380,7 @@ export function RightInspectorPanel({
               )}
             </div>
           </>
-        ) : (
+        ) : rightTab === 'appearance' ? (
           <>
             {/* Face preset & hair */}
             <div className="section inspector-section">
@@ -569,6 +587,9 @@ export function RightInspectorPanel({
               </div>
             </div>
 
+          </>
+        ) : (
+          <>
             {/* MO2 profile */}
             <div className="section inspector-section">
               <div className="section-title">
@@ -577,7 +598,7 @@ export function RightInspectorPanel({
               <select
                 value={status?.activeProfile || ''}
                 onChange={(e) => onProfileChange(e.target.value)}
-                disabled={!status || status.needsSetup}
+                disabled={switchingProfile || !status || status.needsSetup}
               >
                 {(status?.availableProfiles || []).map((p) => (
                   <option key={p} value={p}>
@@ -585,15 +606,28 @@ export function RightInspectorPanel({
                   </option>
                 ))}
               </select>
-              <button type="button" className="btn" onClick={onOpenSetup}>
-                路径与初始化设置
+              <button type="button" className="btn" disabled={switchingProfile} onClick={onOpenSetup}>
+                配置路径与默认预设
               </button>
             </div>
 
+            <section className="section inspector-section">
+              <label className="section-title" htmlFor="render-quality">渲染画质</label>
+              <select id="render-quality" value={quality}
+                onChange={(e) => onQualityChange(e.target.value as Quality)}>
+                {Object.entries(qualities).map(([key, q]) => (
+                  <option key={key} value={key}>{q.label} · 贴图 {q.diffuse} / 阴影 {q.shadow}</option>
+                ))}
+              </select>
+              <span className="diag-k" style={{ fontSize: 11 }}>
+                法线 {qualities[quality].normal} · 像素比上限 {qualities[quality].pixelRatio}× · 切换后重载模型
+              </span>
+            </section>
             {/* Diagnostics (collapsible) */}
-            <details className="section inspector-section diag-details">
+            <details className="section inspector-section diag-details" onToggle={(e) => setShowStats(e.currentTarget.open)}>
               <summary className="diag-summary">诊断信息</summary>
               <div className="diag-grid" style={{ marginTop: 8 }}>
+                {showStats && viewer && <RenderStats viewer={viewer} />}
                 <span className="diag-k">总顶点数</span>
                 <span className="diag-v">{totals.vertices.toLocaleString()}</span>
                 <span className="diag-k">总三角面</span>
@@ -605,10 +639,43 @@ export function RightInspectorPanel({
                 <span className="diag-k">加载耗时</span>
                 <span className="diag-v">{lastLoadMs > 0 ? `${lastLoadMs} ms` : '—'}</span>
               </div>
+              <button type="button" className="btn" title="保留使用中的贴图和磁盘缓存"
+                onClick={() => setReleased(onReleaseTextures())}>
+                释放闲置贴图
+              </button>
+              {released !== null && <span className="diag-v" role="status">
+                估算释放 {(released / 1024 ** 2).toFixed(1)} MiB
+              </span>}
             </details>
           </>
         )}
       </div>
     </aside>
   )
+}
+
+function RenderStats({ viewer }: { viewer: SkyrimViewer }) {
+  const [sample, setSample] = useState(() => ({ ...viewer.getDiagnostics(), fps: 0 }))
+  useEffect(() => {
+    let previous = viewer.getDiagnostics().frames
+    let start = performance.now()
+    const timer = window.setInterval(() => {
+      const next = viewer.getDiagnostics()
+      const now = performance.now()
+      const delta = next.frames - previous
+      setSample({ ...next, fps: delta ? Math.max(1, Math.round(delta * 1000 / (now - start))) : 0 })
+      previous = next.frames
+      start = now
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [viewer])
+  return <>
+    <span className="diag-k">实际渲染帧率</span>
+    <span className="diag-v">{sample.fps ? `${sample.fps} FPS` : '静止 · 按需渲染'}</span>
+    <span className="diag-k">上帧绘制调用</span><span className="diag-v">{sample.calls}</span>
+    <span className="diag-k">阴影更新次数</span><span className="diag-v">{sample.shadowPasses}</span>
+    <span className="diag-k">WebGL 纹理数</span><span className="diag-v">{sample.textures}</span>
+    <span className="diag-k" title="模型贴图和纹身合成图的估算值，不含其他 GPU 资源">模型贴图估算</span>
+    <span className="diag-v">{sample.textureMiB} MiB</span>
+  </>
 }

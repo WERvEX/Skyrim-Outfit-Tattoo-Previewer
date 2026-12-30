@@ -235,9 +235,20 @@ export async function fetchTattooItems(
   return res.json()
 }
 
+// New namespace even when the new profile uses identical virtual paths.
+let assetVersion = crypto.randomUUID()
+export function renewAssetVersion() {
+  assetVersion = crypto.randomUUID()
+}
+
+export function assetUrl(endpoint: string, params: URLSearchParams) {
+  params.set('v', assetVersion)
+  return endpoint + '?' + params.toString()
+}
+
 export function getTattooThumbUrl(texturePath: string, size = 192): string {
   const params = new URLSearchParams({ path: texturePath, size: String(size) })
-  return `/api/tattoo/thumb?${params.toString()}`
+  return assetUrl('/api/tattoo/thumb', params)
 }
 
 export async function fetchStatus(): Promise<StatusResponse> {

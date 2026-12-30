@@ -10,6 +10,7 @@ public sealed class NifMeshService
 {
     public const float WorldScale = 0.015f;
 
+    private int _cacheEpoch;
     private const int MaxMeshCacheEntries = 48;
 
     private readonly Mo2VfsService _vfs;
@@ -23,7 +24,7 @@ public sealed class NifMeshService
     private readonly object _cacheLock = new();
     private readonly Dictionary<string, LinkedListNode<(string Key, byte[] Data)>> _meshCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly LinkedList<(string Key, byte[] Data)> _meshLru = new();
-    private readonly ConcurrentDictionary<string, LilToonMaterialHints?> _lilToonCache = new(StringComparer.OrdinalIgnoreCase);
+    private volatile ConcurrentDictionary<string, LilToonMaterialHints?> _lilToonCache = new(StringComparer.OrdinalIgnoreCase);
 
     public NifMeshService(
         Mo2VfsService vfs,
@@ -44,10 +45,11 @@ public sealed class NifMeshService
     {
         lock (_cacheLock)
         {
+            Interlocked.Increment(ref _cacheEpoch);
             _meshCache.Clear();
             _meshLru.Clear();
         }
-        _lilToonCache.Clear();
+        _lilToonCache = new(StringComparer.OrdinalIgnoreCase);
     }
 
     private bool TryGetCachedPacket(string key, out byte[] data)
@@ -100,9 +102,10 @@ public sealed class NifMeshService
     {
         string normPath = Mo2VfsService.NormalizePath(virtualPath);
         float weight01 = Math.Clamp(weight / 100f, 0f, 1f);
+        int epoch = Volatile.Read(ref _cacheEpoch);
         var preset = _presets.GetPreset(presetId);
 
-        string cacheKey = $"m|{normPath}|{preset?.Id ?? ""}|{weight:F1}|{fallbackDiffusePath ?? ""}|{overrideTintHex ?? ""}|{fallbackTintMaskPath ?? ""}|noTint:{(disableTintMask ? 1 : 0)}";
+        string cacheKey = $"m|{epoch}|{normPath}|{preset?.Id ?? ""}|{weight:F1}|{fallbackDiffusePath ?? ""}|{overrideTintHex ?? ""}|{fallbackTintMaskPath ?? ""}|noTint:{(disableTintMask ? 1 : 0)}";
         if (TryGetCachedPacket(cacheKey, out var cached))
             return cached;
 
@@ -151,11 +154,12 @@ public sealed class NifMeshService
         float weight)
     {
         float weight01 = Math.Clamp(weight / 100f, 0f, 1f);
+        int epoch = Volatile.Read(ref _cacheEpoch);
         var preset = _presets.GetPreset(presetId);
 
-        string armSig = string.Join(";", armatures.Select(a =>
-            a.NifPath + ":" + string.Join(",", a.Overrides.Select(o => $"{o.ShapeName}|{o.DiffusePath}"))));
-        string cacheKey = $"o|{armSig}|{slotsMask}|{preset?.Id ?? ""}|{weight:F1}";
+        // Include shape index and every TXST channel, even when diffuse paths match.
+        string armSig = JsonSerializer.Serialize(armatures);
+        string cacheKey = $"o|{epoch}|{armSig}|{slotsMask}|{preset?.Id ?? ""}|{weight:F1}";
         if (TryGetCachedPacket(cacheKey, out var cached))
             return cached;
 
@@ -383,9 +387,13 @@ public sealed class NifMeshService
                 }
 
                 // Apply bind-pose skinning or node hierarchy transform (in Skyrim Z-up space).
+                // Author normals preserve seams and hard edges when the surface is unchanged.
+                var localNormals = !useLerp && appliedMorphs == 0
+                    ? ReadShapeNormals(nifPrimary, shape, localVerts.Length) : null;
+                var worldNormals = localNormals == null ? null : new System.Numerics.Vector3[localVerts.Length];
                 bool wasSkinned = false;
                 var worldVerts = new System.Numerics.Vector3[localVerts.Length];
-                if (shape.HasSkinInstance() && TrySkinVertices(nifPrimary, hdr, shape, localVerts, worldVerts))
+                if (shape.HasSkinInstance() && TrySkinVertices(nifPrimary, hdr, shape, localVerts, worldVerts, localNormals, worldNormals))
                 {
                     wasSkinned = true;
                 }
@@ -398,11 +406,14 @@ public sealed class NifMeshService
                         nodeXf = NifTransform.FromMatTransform(mt);
                     }
                     for (int vi = 0; vi < localVerts.Length; vi++)
+                    {
                         worldVerts[vi] = nodeXf.Apply(localVerts[vi]);
+                        if (worldNormals != null)
+                            worldNormals[vi] = nodeXf.ApplyDirection(localNormals![vi]);
+                    }
                 }
 
-                // Recompute smooth area-weighted vertex normals in Skyrim world space.
-                var worldNormals = ComputeSmoothNormals(worldVerts, indices);
+                worldNormals ??= ComputeSmoothNormals(worldVerts, indices);
 
                 // Convert Skyrim Z-up (+Y forward) -> Three.js Y-up (+Z forward): (-x, z, y) * WorldScale (det = +1).
                 var posArr = new float[worldVerts.Length * 3];
@@ -607,12 +618,28 @@ public sealed class NifMeshService
         return arr;
     }
 
+    private static System.Numerics.Vector3[]? ReadShapeNormals(NifFile nif, NiShape shape, int count)
+    {
+        using var normals = nif.GetNormalsForShape(shape);
+        if (normals == null || normals.Count != count) return null;
+        var result = new System.Numerics.Vector3[count];
+        for (int i = 0; i < count; i++)
+        {
+            var n = normals[i];
+            result[i] = new System.Numerics.Vector3(n.x, n.y, n.z);
+            if (!(result[i].LengthSquared() is > 0.25f and < 2.25f)) return null;
+        }
+        return result;
+    }
+
     private bool TrySkinVertices(
         NifFile nif,
         NiHeader hdr,
         NiShape shape,
         System.Numerics.Vector3[] localVerts,
-        System.Numerics.Vector3[] outWorldVerts)
+        System.Numerics.Vector3[] outWorldVerts,
+        System.Numerics.Vector3[]? localNormals,
+        System.Numerics.Vector3[]? worldNormals)
     {
         using var boneNames = new vectorstring();
         nif.GetShapeBoneList(shape, boneNames);
@@ -678,6 +705,7 @@ public sealed class NifMeshService
                     float w = vw.weight;
                     if ((uint)vi >= (uint)vCount || w <= 0f) continue;
                     accum[vi] += m.Apply(localVerts[vi]) * w;
+                    if (worldNormals != null) worldNormals[vi] += m.ApplyDirection(localNormals![vi]) * w;
                     wSum[vi] += w;
                     anyWeight = true;
                 }
@@ -701,6 +729,7 @@ public sealed class NifMeshService
                         int bi = bs[slot];
                         if (w <= 0f || (uint)bi >= (uint)boneCount) continue;
                         accum[vi] += finalMats[bi].Apply(localVerts[vi]) * w;
+                        if (worldNormals != null) worldNormals[vi] += finalMats[bi].ApplyDirection(localNormals![vi]) * w;
                         wSum[vi] += w;
                         anyWeight = true;
                     }
@@ -723,7 +752,10 @@ public sealed class NifMeshService
             if (wSum[vi] > 1e-5f)
                 outWorldVerts[vi] = accum[vi] / wSum[vi];
             else
+            {
                 outWorldVerts[vi] = g2sFallback.Apply(localVerts[vi]);
+                if (worldNormals != null) worldNormals[vi] = g2sFallback.ApplyDirection(localNormals![vi]);
+            }
         }
 
         return true;
@@ -880,6 +912,8 @@ public sealed class NifMeshService
         }
 
         bool isSkin = isKnownSkinMesh;
+        bool hasGlow = false;
+        bool emissive = false;
         bool isFacegen = false;
         bool isHair = false;
         bool looksLikeBrowOrLash =
@@ -910,12 +944,22 @@ public sealed class NifMeshService
                 sh.SpecularStrength = Math.Clamp(shader.GetSpecularStrength(), 0f, 5f);
                 sh.HasEnvMap = shader.HasEnvironmentMapping();
                 sh.EnvMapScale = Math.Clamp(shader.GetEnvironmentMapScale(), 0f, 4f);
-                if (shader.IsSkinTinted() || shader.IsFaceTinted() || shader.IsModelSpace())
+                sh.ModelSpaceNormal = shader.IsModelSpace();
+                hasGlow = shader.HasGlowmap();
+                emissive = shader.IsEmissive();
+                if (shader.IsSkinTinted() || shader.IsFaceTinted())
                     isSkin = true;
             }
 
             if (bslsp != null)
             {
+                if (hasGlow || emissive)
+                {
+                    var rgb = bslsp.emissiveColor;
+                    if (Math.Max(rgb.x, Math.Max(rgb.y, rgb.z)) > 0.001f)
+                        sh.EmissiveRgb = [rgb.x, rgb.y, rgb.z];
+                    sh.EmissiveStrength = Math.Clamp(bslsp.emissiveMultiple, 0f, 12f);
+                }
                 uint st = bslsp.GetShaderType();
                 if (st == 16) // Eye Envmap
                 {
@@ -966,7 +1010,10 @@ public sealed class NifMeshService
         }
 
         if (normal != null && normal.EndsWith("_msn.dds", StringComparison.OrdinalIgnoreCase))
-            isSkin = true;
+        {
+            sh.ModelSpaceNormal = true;
+            if (GuessSkinZone(meshNormPath, shapeName, diffuse) != null) isSkin = true;
+        }
 
         if (string.IsNullOrEmpty(diffuse))
         {
@@ -992,9 +1039,23 @@ public sealed class NifMeshService
         }
 
         sh.DiffusePath = diffuse;
-        sh.NormalPath = isSkin ? null : normal; // Avoid Skyrim model-space _msn distortion on skin
-        sh.GlowPath = glow;
-        sh.SpecularPath = specular;
+        sh.NormalPath = normal;
+        // Slot 2 also carries skin detail. Never interpret that as self-illumination.
+        bool namedGlow = glow != null && ContainsAnyIgnoreCase(Path.GetFileName(glow), "_g.dds", "_glow", "emissive");
+        if (glow != null && (hasGlow || (!isSkin && namedGlow)) && _vfs.Exists(glow))
+        {
+            sh.GlowPath = glow;
+            if (!hasGlow && !emissive) sh.EmissiveStrength = 1f;
+        }
+        else if (!emissive || hasGlow || sh.EmissiveRgb == null)
+        {
+            sh.EmissiveStrength = 0;
+        }
+        string? envMask = txOverride?.EnvironmentMaskPath ?? slot5;
+        if (sh.HasEnvMap && !isSkin && envMask != null && alphaMask == null && _vfs.Exists(envMask))
+            sh.EnvironmentMaskPath = envMask;
+        if (specular != null && (isSkin || ContainsAnyIgnoreCase(specular, "_s.dds", "specular")) && _vfs.Exists(specular))
+            sh.SpecularPath = specular;
         sh.TintMaskPath = tintMask;
         sh.AlphaMaskPath = alphaMask;
         sh.IsSkin = isSkin;
@@ -1051,6 +1112,11 @@ public sealed class NifMeshService
                 else if (hints.ZWrite == true ||
                          string.Equals(hints.RenderType, "TransparentCutout", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (string.Equals(hints.RenderType, "TransparentCutout", StringComparison.OrdinalIgnoreCase))
+                    {
+                        sh.AlphaBlend = false;
+                        sh.AlphaTest = true;
+                    }
                     sh.DepthWriteOverride = true;
                     sh.RenderOrder = Math.Clamp(hints.RenderQueue - 2000, 0, 1000);
                     if (hints.Cutoff.HasValue && hints.Cutoff.Value > 0.01f)

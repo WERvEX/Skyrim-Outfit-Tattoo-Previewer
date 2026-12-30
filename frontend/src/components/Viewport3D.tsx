@@ -90,18 +90,27 @@ export function Viewport3D({
   onCameraPreset,
 }: Viewport3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const viewerRef = useRef<SkyrimViewer | null>(null)
+  const [ao, setAo] = useState(false)
+  const [bloom, setBloom] = useState(false)
   const [lightOpen, setLightOpen] = useState(false)
 
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
     const viewer = new SkyrimViewer(el)
+    viewerRef.current = viewer
     onViewerReady(viewer)
     return () => {
+      viewerRef.current = null
       onViewerReady(null)
       viewer.dispose()
     }
   }, [onViewerReady])
+
+  useEffect(() => {
+    viewerRef.current?.setStudioEffects(ao, bloom)
+  }, [ao, bloom, onViewerReady])
 
   return (
     <div className="viewport-wrap" ref={containerRef}>
@@ -238,6 +247,14 @@ export function Viewport3D({
             </div>
 
             <div className="popover-toggles">
+              <label className="toggle-line" title="增强衣物接触处的阴影，线框模式下暂停">
+                <span>环境光遮蔽</span>
+                <input type="checkbox" checked={ao} onChange={(e) => setAo(e.target.checked)} />
+              </label>
+              <label className="toggle-line" title="为发光材质和高亮区域添加柔光，线框模式下暂停">
+                <span>辉光</span>
+                <input type="checkbox" checked={bloom} onChange={(e) => setBloom(e.target.checked)} />
+              </label>
               <label className="toggle-line">
                 <span>地面阴影</span>
                 <input

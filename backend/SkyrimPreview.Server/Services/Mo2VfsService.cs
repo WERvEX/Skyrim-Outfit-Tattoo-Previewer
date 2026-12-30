@@ -25,13 +25,13 @@ public sealed class Mo2VfsService
     private List<ActiveModEntry> _activeMods = [];
     private List<string> _enabledPlugins = [];
     private bool _bsaIndexed;
-    private Dictionary<string, (string BsaName, IArchiveFile File)> _bsaFiles = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, (string BsaName, string ArchivePath, long Ticks, IArchiveFile File)> _bsaFiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<IDisposable> _bsaReaders = [];
     private int _bsaCount;
 
     private sealed record LooseCacheEntry(string FullPath, string Owner, long Length, long LastWriteTicks);
 
-    private readonly ConcurrentDictionary<string, LooseCacheEntry?> _looseCache = new(StringComparer.OrdinalIgnoreCase);
+    private volatile ConcurrentDictionary<string, LooseCacheEntry?> _looseCache = new(StringComparer.OrdinalIgnoreCase);
 
     private sealed class ActiveModEntry
     {
@@ -85,7 +85,7 @@ public sealed class Mo2VfsService
 
         lock (_lock)
         {
-            _looseCache.Clear();
+            _looseCache = new(StringComparer.OrdinalIgnoreCase);
             _bsaIndexed = false;
             _bsaFiles = new(StringComparer.OrdinalIgnoreCase);
             _bsaCount = 0;
@@ -228,7 +228,7 @@ public sealed class Mo2VfsService
             _activeProfile = profileName;
             _activeMods = activeMods;
             _enabledPlugins = enabledPlugins;
-            _looseCache.Clear();
+            _looseCache = new(StringComparer.OrdinalIgnoreCase);
             _bsaIndexed = false;
             _bsaFiles = new(StringComparer.OrdinalIgnoreCase);
             _bsaCount = 0;
@@ -274,7 +274,9 @@ public sealed class Mo2VfsService
         string norm = NormalizePath(virtualPath);
         if (string.IsNullOrEmpty(norm)) return false;
 
-        if (_looseCache.TryGetValue(norm, out var cached))
+        // Keep in-flight lookups tied to their original profile cache.
+        var cache = _looseCache;
+        if (cache.TryGetValue(norm, out var cached))
         {
             if (cached == null) return false;
             fullPath = cached.FullPath;
@@ -301,7 +303,7 @@ public sealed class Mo2VfsService
             if (File.Exists(candidate))
             {
                 var fi = new FileInfo(candidate);
-                _looseCache[norm] = new LooseCacheEntry(candidate, "overwrite", fi.Length, fi.LastWriteTimeUtc.Ticks);
+                cache[norm] = new LooseCacheEntry(candidate, "overwrite", fi.Length, fi.LastWriteTimeUtc.Ticks);
                 fullPath = candidate;
                 owner = "overwrite";
                 info = fi;
@@ -324,7 +326,7 @@ public sealed class Mo2VfsService
             if (File.Exists(candidate))
             {
                 var fi = new FileInfo(candidate);
-                _looseCache[norm] = new LooseCacheEntry(candidate, mod.Name, fi.Length, fi.LastWriteTimeUtc.Ticks);
+                cache[norm] = new LooseCacheEntry(candidate, mod.Name, fi.Length, fi.LastWriteTimeUtc.Ticks);
                 fullPath = candidate;
                 owner = mod.Name;
                 info = fi;
@@ -339,7 +341,7 @@ public sealed class Mo2VfsService
             if (File.Exists(candidate))
             {
                 var fi = new FileInfo(candidate);
-                _looseCache[norm] = new LooseCacheEntry(candidate, "Data", fi.Length, fi.LastWriteTimeUtc.Ticks);
+                cache[norm] = new LooseCacheEntry(candidate, "Data", fi.Length, fi.LastWriteTimeUtc.Ticks);
                 fullPath = candidate;
                 owner = "Data";
                 info = fi;
@@ -347,7 +349,7 @@ public sealed class Mo2VfsService
             }
         }
 
-        _looseCache[norm] = null;
+        cache[norm] = null;
         return false;
     }
 
@@ -366,7 +368,7 @@ public sealed class Mo2VfsService
         }
 
         EnsureBsaIndex();
-        (string BsaName, IArchiveFile File) entry;
+        (string BsaName, string ArchivePath, long Ticks, IArchiveFile File) entry;
         lock (_lock)
         {
             if (!_bsaFiles.TryGetValue(norm, out entry))
@@ -374,7 +376,7 @@ public sealed class Mo2VfsService
         }
 
         stream = entry.File.AsStream();
-        source = new VfsSourceInfo("bsa", entry.BsaName, norm, null, entry.File.Size, 0);
+        source = new VfsSourceInfo("bsa", entry.BsaName, norm, entry.ArchivePath, entry.File.Size, entry.Ticks);
         return true;
     }
 
@@ -555,7 +557,7 @@ public sealed class Mo2VfsService
             }
 
             // Index all collected BSAs (later overrides earlier).
-            var index = new Dictionary<string, (string BsaName, IArchiveFile File)>(StringComparer.OrdinalIgnoreCase);
+            var index = new Dictionary<string, (string BsaName, string ArchivePath, long Ticks, IArchiveFile File)>(StringComparer.OrdinalIgnoreCase);
             int count = 0;
             foreach (var (displayName, path) in bsaPathsOrdered)
             {
@@ -565,11 +567,12 @@ public sealed class Mo2VfsService
                     if (reader is IDisposable disp)
                         _bsaReaders.Add(disp);
                     count++;
+                    long ticks = File.GetLastWriteTimeUtc(path).Ticks;
                     foreach (var file in reader.Files)
                     {
                         string norm = NormalizePath(file.Path);
                         if (!string.IsNullOrEmpty(norm))
-                            index[norm] = (displayName, file);
+                            index[norm] = (displayName, path, ticks, file);
                     }
                 }
                 catch

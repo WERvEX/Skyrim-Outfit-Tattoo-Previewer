@@ -1,5 +1,7 @@
+import type { Quality } from './scene/Quality'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  renewAssetVersion,
   fetchArmorMeshPacket,
   fetchBaseCharacter,
   fetchFacePresets,
@@ -42,7 +44,9 @@ export default function App() {
   const viewerRef = useRef<SkyrimViewer | null>(null)
   const loadAbortRef = useRef<AbortController | null>(null)
   const faceAbortRef = useRef<AbortController | null>(null)
-  const outfitAbortRef = useRef<AbortController | null>(null)
+  const outfitIntent = useRef(0)
+  const armorLoads = useRef(new Map<string, AbortController>())
+  const metadataRequest = useRef(0)
   const initialCameraDoneRef = useRef(false)
   const dragStartRef = useRef<{ x: number; width: number } | null>(null)
 
@@ -51,6 +55,7 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false)
 
+  const [quality, setQuality] = useState<Quality>('balanced')
   const [viewerReady, setViewerReady] = useState(false)
   const [status, setStatus] = useState<StatusResponse | null>(null)
   const [presets, setPresets] = useState<PresetSummary[]>([])
@@ -72,6 +77,7 @@ export default function App() {
   const [bodySkinBrightness, setBodySkinBrightness] = useState(1.0)
   const [visibility, setVisibility] = useState<Record<string, boolean>>({})
   const [setupOpen, setSetupOpen] = useState(false)
+  const [switchingProfile, setSwitchingProfile] = useState(false)
   const [catalogEpoch, setCatalogEpoch] = useState(0)
 
   // Studio lighting & environment controls (moved into Viewport HUD)
@@ -162,6 +168,10 @@ export default function App() {
     [occupiedSlotsMask],
   )
 
+  useEffect(() => {
+    if (viewerReady) viewerRef.current?.setQuality(quality)
+  }, [viewerReady, quality])
+
   const handleViewerReady = useCallback((v: SkyrimViewer | null) => {
     viewerRef.current = v
     setViewerReady(v !== null)
@@ -184,10 +194,10 @@ export default function App() {
 
   useEffect(() => {
     if (!viewerReady || !viewerRef.current) return
-    const t = setTimeout(() => {
+    const t = requestAnimationFrame(() => {
       void viewerRef.current?.setTattooLayers(tattooLayers)
-    }, 35)
-    return () => clearTimeout(t)
+    })
+    return () => cancelAnimationFrame(t)
   }, [viewerReady, tattooLayers])
 
   useEffect(() => {
@@ -202,7 +212,9 @@ export default function App() {
   const loadMetadata = useCallback(async () => {
     setErrorMessage(null)
     setLoadingLabel('正在检查配置与索引 MO2 资产...')
+    const request = ++metadataRequest.current
     const st = await fetchStatus()
+    if (request !== metadataRequest.current) return
     setStatus(st)
     if (st.needsSetup) {
       setParts([])
@@ -219,6 +231,7 @@ export default function App() {
       fetchBaseCharacter(),
       fetchFacePresets(),
     ])
+    if (request !== metadataRequest.current) return
     setPresets(pr)
     setFacePresets(faces)
     setParts(base.parts)
@@ -293,8 +306,8 @@ export default function App() {
             const packet = parseBinaryMeshPacket(buf)
             const st = await viewerRef.current.setPartMesh(part.id, packet, {
               visible: isVisible,
+              signal: controller.signal,
               isHair: part.isHair,
-              maxTexSize: 2048,
             })
             statsUpdates[part.id] = st
           } catch (err) {
@@ -325,7 +338,7 @@ export default function App() {
     run()
     return () => controller.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewerReady, parts, selectedPreset, debouncedWeight, selectedHairPath, activeFacePreset, overrideHair])
+  }, [viewerReady, quality, parts, selectedPreset, debouncedWeight, selectedHairPath, activeFacePreset, overrideHair])
 
   useEffect(() => {
     if (!viewerReady || !viewerRef.current) return
@@ -363,8 +376,7 @@ export default function App() {
         const packet = parseBinaryMeshPacket(buf)
         const st = await viewerRef.current.setPartMesh('facePreset', packet, {
           visible: true,
-          showPresetHair: overrideHair ? false : showPresetHair,
-          maxTexSize: 2048,
+          signal: controller.signal,
         })
         if (controller.signal.aborted) return
         setPartStats((prev) => ({ ...prev, facePreset: st }))
@@ -379,70 +391,80 @@ export default function App() {
     runFace()
     return () => controller.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewerReady, activeFacePreset, applyFaceTintMask])
+  }, [viewerReady, quality, activeFacePreset, applyFaceTintMask])
 
   useEffect(() => {
     if (!viewerReady || !viewerRef.current || !activeFacePreset) return
     viewerRef.current.setFacePresetHairVisible(overrideHair ? false : showPresetHair)
   }, [viewerReady, activeFacePreset, showPresetHair, overrideHair])
 
+  const removeArmor = useCallback((fk: string) => {
+    armorLoads.current.get(fk)?.abort()
+    armorLoads.current.delete(fk)
+    viewerRef.current?.removePart(`outfit:${fk}`)
+  }, [])
+
+  const cancelArmorLoads = useCallback(() => {
+    outfitIntent.current++
+    for (const controller of armorLoads.current.values()) controller.abort()
+    armorLoads.current.clear()
+  }, [])
+
   const loadArmorItems = useCallback(
-    async (items: EquippedArmorItem[], presetId: string, w: number, signal?: AbortSignal) => {
-      if (!viewerRef.current || items.length === 0) return
-      const errors: string[] = []
-      const hhUpdates: Record<string, number> = {}
-      const statsUpdates: Record<string, PartLoadStats> = {}
-
-      await Promise.all(
-        items.map(async (item) => {
-          try {
-            const buf = await fetchArmorMeshPacket(item.formKey, presetId, w, signal)
-            if (signal?.aborted || !viewerRef.current) return
-            const packet = parseBinaryMeshPacket(buf)
-            const partId = `outfit:${item.formKey}`
-            const st = await viewerRef.current.setPartMesh(partId, packet, {
-              visible: true,
-              maxTexSize: 2048,
-            })
-            hhUpdates[item.formKey] = st.hhOffset
-            statsUpdates[partId] = st
-          } catch (err) {
-            if (signal?.aborted) return
-            errors.push(err instanceof Error ? err.message : String(err))
-          }
-        }),
-      )
-
-      if (signal?.aborted) return
-      if (Object.keys(hhUpdates).length > 0) {
-        setEquipped((prev) => {
-          const next = { ...prev }
-          for (const [fk, hh] of Object.entries(hhUpdates)) {
-            if (next[fk]) next[fk] = { ...next[fk], hhOffset: hh }
-          }
-          return next
-        })
-      }
-      if (Object.keys(statsUpdates).length > 0) {
-        setPartStats((prev) => ({ ...prev, ...statsUpdates }))
-      }
-      if (errors.length > 0) setErrorMessage(errors[0])
+    async (items: EquippedArmorItem[], presetId: string, w: number) => {
+      const viewer = viewerRef.current
+      if (!viewer) return
+      await Promise.all(items.map(async ({ formKey }) => {
+        armorLoads.current.get(formKey)?.abort()
+        const controller = new AbortController()
+        armorLoads.current.set(formKey, controller)
+        const { signal } = controller
+        try {
+          const buf = await fetchArmorMeshPacket(formKey, presetId, w, signal)
+          if (signal.aborted || viewerRef.current !== viewer) return
+          const partId = `outfit:${formKey}`
+          const st = await viewer.setPartMesh(partId, parseBinaryMeshPacket(buf), {
+            visible: true, signal,
+          })
+          if (signal.aborted || viewerRef.current !== viewer) return
+          setEquipped((prev) => prev[formKey]
+            ? { ...prev, [formKey]: { ...prev[formKey], hhOffset: st.hhOffset } }
+            : prev)
+          setPartStats((prev) => ({ ...prev, [partId]: st }))
+        } catch (err) {
+          if (signal.aborted || viewerRef.current !== viewer) return
+          setErrorMessage(err instanceof Error ? err.message : String(err))
+          // A failed first load must not leave the underlying body hidden.
+          removeArmor(formKey)
+          setEquipped((prev) => {
+            const next = { ...prev }
+            delete next[formKey]
+            return next
+          })
+          setPartStats((prev) => {
+            const next = { ...prev }
+            delete next[`outfit:${formKey}`]
+            return next
+          })
+        } finally {
+          if (armorLoads.current.get(formKey) === controller) armorLoads.current.delete(formKey)
+        }
+      }))
+      if (!armorLoads.current.size) setLoadingLabel((prev) => prev?.startsWith('正在穿戴') ? null : prev)
     },
-    [],
+    [removeArmor],
   )
 
   useEffect(() => {
+    if (!viewerReady) return
     const items = Object.values(equippedRef.current)
-    if (!viewerReady || items.length === 0) return
-    outfitAbortRef.current?.abort()
-    const controller = new AbortController()
-    outfitAbortRef.current = controller
-    loadArmorItems(items, selectedPreset, debouncedWeight, controller.signal)
-    return () => controller.abort()
-  }, [viewerReady, selectedPreset, debouncedWeight, loadArmorItems])
+    if (items.length) void loadArmorItems(items, selectedPreset, debouncedWeight)
+    return cancelArmorLoads
+  }, [viewerReady, quality, selectedPreset, debouncedWeight, loadArmorItems, cancelArmorLoads])
 
   const handleEquipVariant = useCallback(
     async (pluginName: string, group: ArmorItemGroup, variant: ArmorVariantInfo) => {
+      outfitIntent.current++
       const next: Record<string, EquippedArmorItem> = { ...equippedRef.current }
       const toRemove: string[] = []
 
@@ -468,7 +490,7 @@ export default function App() {
       }
       next[variant.formKey] = newItem
 
-      for (const fk of toRemove) viewerRef.current?.removePart(`outfit:${fk}`)
+      for (const fk of toRemove) removeArmor(fk)
       setPartStats((prev) => {
         const p = { ...prev }
         for (const fk of toRemove) delete p[`outfit:${fk}`]
@@ -479,13 +501,13 @@ export default function App() {
       setErrorMessage(null)
       setLoadingLabel(`正在穿戴 ${variant.name}...`)
       await loadArmorItems([newItem], selectedPreset, debouncedWeight)
-      setLoadingLabel(null)
     },
-    [slotMutex, loadArmorItems, selectedPreset, debouncedWeight],
+    [slotMutex, removeArmor, loadArmorItems, selectedPreset, debouncedWeight],
   )
 
   const handleUnequip = useCallback((formKey: string) => {
-    viewerRef.current?.removePart(`outfit:${formKey}`)
+    outfitIntent.current++
+    removeArmor(formKey)
     setEquipped((prev) => {
       const next = { ...prev }
       delete next[formKey]
@@ -496,14 +518,15 @@ export default function App() {
       delete next[`outfit:${formKey}`]
       return next
     })
-  }, [])
+  }, [removeArmor])
 
   const handleUnequipPlugin = useCallback((pluginName: string) => {
+    outfitIntent.current++
     const toRemove = Object.values(equippedRef.current)
       .filter((item) => item.pluginName === pluginName)
       .map((item) => item.formKey)
     if (toRemove.length === 0) return
-    for (const fk of toRemove) viewerRef.current?.removePart(`outfit:${fk}`)
+    for (const fk of toRemove) removeArmor(fk)
     setEquipped((prev) => {
       const next = { ...prev }
       for (const fk of toRemove) delete next[fk]
@@ -514,9 +537,10 @@ export default function App() {
       for (const fk of toRemove) delete next[`outfit:${fk}`]
       return next
     })
-  }, [])
+  }, [removeArmor])
 
   const handleClearAll = useCallback(() => {
+    cancelArmorLoads()
     viewerRef.current?.removePartsByPrefix('outfit:')
     setEquipped({})
     setPartStats((prev) => {
@@ -526,10 +550,14 @@ export default function App() {
       }
       return next
     })
-  }, [])
+  }, [cancelArmorLoads])
 
   const handleEquipFullSet = useCallback(
-    async (detail: ArmorPluginDetail) => {
+    async (request: Promise<ArmorPluginDetail | null>) => {
+      // Plugin details may still be loading when the user clears or replaces a set.
+      const intent = ++outfitIntent.current
+      const detail = await request
+      if (!detail || intent !== outfitIntent.current) return
       const defaultKeys = new Set(detail.defaultSetFormKeys)
       const itemsToWear: EquippedArmorItem[] = []
       let setMask = 0
@@ -564,7 +592,7 @@ export default function App() {
       }
       for (const it of itemsToWear) next[it.formKey] = it
 
-      for (const fk of toRemove) viewerRef.current?.removePart(`outfit:${fk}`)
+      for (const fk of toRemove) removeArmor(fk)
       setPartStats((prev) => {
         const p = { ...prev }
         for (const fk of toRemove) delete p[`outfit:${fk}`]
@@ -575,9 +603,8 @@ export default function App() {
       setErrorMessage(null)
       setLoadingLabel(`正在穿戴整套：${detail.modName} (${itemsToWear.length} 件)...`)
       await loadArmorItems(itemsToWear, selectedPreset, debouncedWeight)
-      setLoadingLabel(null)
     },
-    [slotMutex, loadArmorItems, selectedPreset, debouncedWeight],
+    [slotMutex, removeArmor, loadArmorItems, selectedPreset, debouncedWeight],
   )
 
   const handleTogglePart = (partId: string) => {
@@ -588,17 +615,36 @@ export default function App() {
     })
   }
 
+  const resetProfileAssets = useCallback(() => {
+    metadataRequest.current++
+    loadAbortRef.current?.abort()
+    faceAbortRef.current?.abort()
+    handleClearAll()
+    renewAssetVersion()
+    viewerRef.current?.resetAssets()
+    setParts([])
+    setFacePresets([])
+    setTattooLayers([])
+    setPartStats({})
+    setVisibility({})
+    setCatalogEpoch((n) => n + 1)
+    initialCameraDoneRef.current = false
+  }, [handleClearAll])
+
   const handleProfileChange = async (profile: string) => {
+    if (switchingProfile) return
+    setSwitchingProfile(true)
     try {
       setLoadingLabel(`正在切换 Profile: ${profile}...`)
       setErrorMessage(null)
-      handleClearAll()
       await switchProfile(profile)
-      initialCameraDoneRef.current = false
+      resetProfileAssets()
       await loadMetadata()
     } catch (err) {
       setLoadingLabel(null)
       setErrorMessage(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSwitchingProfile(false)
     }
   }
 
@@ -670,18 +716,12 @@ export default function App() {
     (nextStatus: StatusResponse) => {
       setStatus(nextStatus)
       setSetupOpen(false)
-      handleClearAll()
-      setTattooLayers([])
-      viewerRef.current?.clearAllParts()
-      setPartStats({})
-      setVisibility({})
+      resetProfileAssets()
       setSelectedFaceId('')
       setSelectedPreset('')
-      setCatalogEpoch((n) => n + 1)
-      initialCameraDoneRef.current = false
       void loadMetadata()
     },
-    [handleClearAll, loadMetadata],
+    [resetProfileAssets, loadMetadata],
   )
 
   const handleAddOrToggleTattoo = useCallback((item: TattooItemInfo) => {
@@ -775,6 +815,7 @@ export default function App() {
                   <button
                     type="button"
                     className="header-gear-btn"
+                    disabled={switchingProfile}
                     title="路径与初始化设置"
                     onClick={() => setSetupOpen(true)}
                   >
@@ -907,6 +948,11 @@ export default function App() {
           onFaceSkinBrightnessChange={handleFaceSkinBrightnessChange}
           bodySkinBrightness={bodySkinBrightness}
           onBodySkinBrightnessChange={handleBodySkinBrightnessChange}
+          quality={quality}
+          onQualityChange={setQuality}
+          viewer={viewerRef.current}
+          switchingProfile={switchingProfile}
+          onReleaseTextures={() => viewerRef.current?.releaseUnusedTextures() ?? 0}
           onOpenSetup={() => setSetupOpen(true)}
           visibleBaseParts={visibleBaseParts}
           visibility={visibility}

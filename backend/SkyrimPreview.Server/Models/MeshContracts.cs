@@ -95,6 +95,10 @@ public sealed class ShapeHeader
 
     public string? DiffusePath { get; set; }
     public string? NormalPath { get; set; }
+    public bool ModelSpaceNormal { get; set; }
+    public string? EnvironmentMaskPath { get; set; }
+    public float[]? EmissiveRgb { get; set; }
+    public float EmissiveStrength { get; set; }
     public string? GlowPath { get; set; }
     public string? SpecularPath { get; set; }
     public string? TintMaskPath { get; set; }

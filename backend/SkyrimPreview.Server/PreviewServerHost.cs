@@ -177,10 +177,10 @@ public static class PreviewServerHost
 
             vfs.Reconfigure(settings.Mo2Root, settings.GameDataDir, settings.DefaultProfile);
             triMorphs.ClearCache();
-            meshService.ClearCache();
             presets.Reload(chosenPreset);
             facePresets.Reload(chosenPreset);
             skeleton.Reload();
+            meshService.ClearCache();
             armorCatalog.Reset();
             tattooCatalog.Reset();
 
@@ -216,12 +216,12 @@ public static class PreviewServerHost
                 settings.DefaultProfile = vfs.ActiveProfile;
                 AppSettings.SaveUserConfig(options.AppRootDir, settings);
                 triMorphs.ClearCache();
-                meshService.ClearCache();
                 presets.Reload();
                 facePresets.Reload();
                 armorCatalog.Reset();
                 tattooCatalog.Reset();
                 skeleton.Reload();
+                meshService.ClearCache();
                 _ = Task.Run(() => armorCatalog.EnsureIndexed());
                 _ = Task.Run(() => tattooCatalog.EnsureIndexed());
                 return Results.Ok(new
@@ -351,6 +351,7 @@ public static class PreviewServerHost
             int? maxSize,
             string? tintMask,
             string? alphaMask,
+            string? usage,
             HttpContext ctx,
             CancellationToken ct) =>
         {
@@ -359,12 +360,12 @@ public static class PreviewServerHost
 
             try
             {
-                string? webpPath = await textureCache.GetOrCreateWebpAsync(path, maxSize, tintMask, alphaMask, ct);
+                string? webpPath = await textureCache.GetOrCreateTextureAsync(path, maxSize, tintMask, alphaMask, usage, ct);
                 if (webpPath == null)
                     return Results.NotFound(new { error = $"Texture not found in VFS: {path}" });
 
                 ctx.Response.Headers.CacheControl = "public, max-age=86400";
-                return Results.File(webpPath, "image/webp");
+                return Results.File(webpPath, webpPath.EndsWith(".png") ? "image/png" : "image/webp");
             }
             catch (Exception ex)
             {

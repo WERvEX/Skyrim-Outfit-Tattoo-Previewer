@@ -8,6 +8,10 @@ export interface ShapeHeader {
   indexOffset: number
   diffusePath?: string
   normalPath?: string
+  modelSpaceNormal?: boolean
+  environmentMaskPath?: string
+  emissiveRgb?: [number, number, number]
+  emissiveStrength?: number
   glowPath?: string
   specularPath?: string
   tintMaskPath?: string

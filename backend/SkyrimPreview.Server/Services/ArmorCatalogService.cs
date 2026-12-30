@@ -365,18 +365,16 @@ public sealed class ArmorCatalogService
                     if (!txstMap.TryGetValue(at.TxstKey, out var tx)) continue;
                     string? alphaMask = null;
                     if (!string.IsNullOrEmpty(tx.EnvMask) &&
-                        tx.EnvMask.Contains("alphamask", StringComparison.OrdinalIgnoreCase))
+                        tx.EnvMask.Replace("_", "").Contains("alphamask", StringComparison.OrdinalIgnoreCase))
                     {
                         alphaMask = tx.EnvMask;
                     }
-                    overrides.Add(new ShapeTextureOverride(at.Name, at.Index, tx.Diffuse, tx.Normal, tx.Glow, alphaMask));
+                    overrides.Add(new ShapeTextureOverride(at.Name, at.Index, tx.Diffuse, tx.Normal, tx.Glow, alphaMask,
+                        alphaMask == null ? tx.EnvMask : null));
                     hasTxst = true;
                 }
 
-                string dedupKey = overrides.Count == 0
-                    ? nifPath
-                    : nifPath + "|" + string.Join(";", overrides.Select(o => $"{o.ShapeName}:{o.ShapeIndex}:{o.DiffusePath}"));
-
+                string dedupKey = System.Text.Json.JsonSerializer.Serialize(new { nifPath, arma.SlotsMask, overrides });
                 if (seenMeshKey.Add(dedupKey))
                 {
                     meshes.Add(new ResolvedArmatureMesh(nifPath, arma.SlotsMask, overrides));

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -16,7 +15,9 @@ public sealed class TextureCacheService
     private readonly string _texturesCacheDir;
     private readonly string _thumbsCacheDir;
     private readonly int _defaultMaxSize;
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new(StringComparer.Ordinal);
+    // Fixed stripes avoid retaining one semaphore per asset for the lifetime of the app.
+    private readonly SemaphoreSlim[] _locks = Enumerable.Range(0, 128).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+    private readonly SemaphoreSlim _decodeSlots = new(Math.Clamp(Environment.ProcessorCount / 4, 1, 3));
 
     public TextureCacheService(Mo2VfsService vfs, string cacheDir, int defaultMaxSize)
     {
@@ -28,11 +29,12 @@ public sealed class TextureCacheService
         Directory.CreateDirectory(_thumbsCacheDir);
     }
 
-    public async Task<string?> GetOrCreateWebpAsync(
+    public async Task<string?> GetOrCreateTextureAsync(
         string virtualPath,
         int? requestedMaxSize,
         string? tintMaskPath,
         string? alphaMaskPath,
+        string? usage,
         CancellationToken ct)
     {
         string norm = Mo2VfsService.NormalizePath(virtualPath);
@@ -48,6 +50,7 @@ public sealed class TextureCacheService
         if (!_vfs.TryOpenRead(norm, out var stream, out var src) || stream == null)
             return null;
 
+        await using var sourceLease = stream;
         Stream? tintStream = null;
         VfsSourceInfo? tintSrc = null;
         if (normTint.Length > 0 && _vfs.TryOpenRead(normTint, out var ts, out var tInfo) && ts != null)
@@ -56,6 +59,7 @@ public sealed class TextureCacheService
             tintSrc = tInfo;
         }
 
+        await using var tintLease = tintStream;
         Stream? alphaStream = null;
         VfsSourceInfo? alphaSrc = null;
         if (normAlpha.Length > 0 && _vfs.TryOpenRead(normAlpha, out var aSt, out var aInfo) && aSt != null)
@@ -64,78 +68,20 @@ public sealed class TextureCacheService
             alphaSrc = aInfo;
         }
 
-        var keySb = new StringBuilder();
-        keySb.Append(norm).Append('|').Append(src.Kind).Append('|').Append(src.Owner)
-             .Append('|').Append(src.Size).Append('|').Append(src.LastWriteTicks).Append('|').Append(maxSize);
-        if (tintSrc != null)
-            keySb.Append("|tintv2:").Append(normTint).Append('|').Append(tintSrc.Size).Append('|').Append(tintSrc.LastWriteTicks);
-        if (alphaSrc != null)
-            keySb.Append("|alpha:").Append(normAlpha).Append('|').Append(alphaSrc.Size).Append('|').Append(alphaSrc.LastWriteTicks);
+        await using var alphaLease = alphaStream;
+        bool dataMap = usage == "data";
+        string key = System.Text.Json.JsonSerializer.Serialize(new { src, tintSrc, alphaSrc, maxSize });
+        if (dataMap) key += "|data-rgb-v1";
+        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))).ToLowerInvariant()[..32];
+        string outPath = Path.Combine(_texturesCacheDir, hash + (dataMap ? ".png" : ".webp"));
 
-        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(keySb.ToString()))).ToLowerInvariant()[..32];
-        string outPath = Path.Combine(_texturesCacheDir, $"{hash}.webp");
-
-        if (File.Exists(outPath))
+        return await GetOrDecodeAsync(hash, outPath, async () =>
         {
-            await stream.DisposeAsync();
-            if (tintStream != null) await tintStream.DisposeAsync();
-            if (alphaStream != null) await alphaStream.DisposeAsync();
-            return outPath;
-        }
-
-        var gate = _locks.GetOrAdd(hash, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
-        try
-        {
-            if (File.Exists(outPath))
-            {
-                await stream.DisposeAsync();
-                if (tintStream != null) await tintStream.DisposeAsync();
-                if (alphaStream != null) await alphaStream.DisposeAsync();
-                return outPath;
-            }
-
-            byte[] ddsBytes;
-            using (stream)
-            {
-                using var ms = new MemoryStream();
-                await stream.CopyToAsync(ms, ct);
-                ddsBytes = ms.ToArray();
-            }
-
-            byte[]? tintBytes = null;
-            if (tintStream != null)
-            {
-                using (tintStream)
-                {
-                    using var ms = new MemoryStream();
-                    await tintStream.CopyToAsync(ms, ct);
-                    tintBytes = ms.ToArray();
-                }
-            }
-
-            byte[]? alphaBytes = null;
-            if (alphaStream != null)
-            {
-                using (alphaStream)
-                {
-                    using var ms = new MemoryStream();
-                    await alphaStream.CopyToAsync(ms, ct);
-                    alphaBytes = ms.ToArray();
-                }
-            }
-
-            byte[] webpBytes = await Task.Run(() => DecodeAndEncodeWebp(ddsBytes, tintBytes, alphaBytes, maxSize), ct);
-
-            string tmpPath = outPath + $".{Guid.NewGuid():N}.tmp";
-            await File.WriteAllBytesAsync(tmpPath, webpBytes, ct);
-            File.Move(tmpPath, outPath, overwrite: true);
-            return outPath;
-        }
-        finally
-        {
-            gate.Release();
-        }
+            var dds = await ReadBytesAsync(stream, ct);
+            var tint = tintStream == null ? null : await ReadBytesAsync(tintStream, ct);
+            var alpha = alphaStream == null ? null : await ReadBytesAsync(alphaStream, ct);
+            return await Task.Run(() => DecodeAndEncodeTexture(dds, tint, alpha, maxSize, dataMap), ct);
+        }, ct);
     }
 
     private static string NormalizeMaskPath(string? raw)
@@ -159,44 +105,49 @@ public sealed class TextureCacheService
         if (!_vfs.TryOpenRead(norm, out var stream, out var src) || stream == null)
             return null;
 
-        string keyInput = $"thumb|{norm}|{src.Kind}|{src.Owner}|{src.Size}|{src.LastWriteTicks}|{size}";
+        await using var sourceLease = stream;
+        string keyInput = System.Text.Json.JsonSerializer.Serialize(new { src, size });
         string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(keyInput))).ToLowerInvariant()[..32];
         string outPath = Path.Combine(_thumbsCacheDir, $"{hash}.webp");
 
-        if (File.Exists(outPath))
+        return await GetOrDecodeAsync(hash, outPath, async () =>
         {
-            await stream.DisposeAsync();
-            return outPath;
-        }
+            var dds = await ReadBytesAsync(stream, ct);
+            return await Task.Run(() => BuildSmartCroppedThumbWebp(dds, size), ct);
+        }, ct);
+    }
 
-        var gate = _locks.GetOrAdd("t:" + hash, _ => new SemaphoreSlim(1, 1));
+    private static async Task<byte[]> ReadBytesAsync(Stream source, CancellationToken ct)
+    {
+        using var ms = new MemoryStream();
+        await source.CopyToAsync(ms, ct);
+        return ms.ToArray();
+    }
+
+    private async Task<string> GetOrDecodeAsync(string hash, string outPath, Func<Task<byte[]>> decode, CancellationToken ct)
+    {
+        if (File.Exists(outPath)) return outPath;
+        var gate = _locks[Convert.ToInt32(hash[..2], 16) % _locks.Length];
         await gate.WaitAsync(ct);
         try
         {
-            if (File.Exists(outPath))
-            {
-                await stream.DisposeAsync();
-                return outPath;
-            }
+            if (File.Exists(outPath)) return outPath;
+            // Bound both buffered source bytes and decoded bitmaps across thumbnails and materials.
+            await _decodeSlots.WaitAsync(ct);
+            byte[] webp;
+            try { webp = await decode(); }
+            finally { _decodeSlots.Release(); }
 
-            byte[] ddsBytes;
-            using (stream)
-            {
-                using var ms = new MemoryStream();
-                await stream.CopyToAsync(ms, ct);
-                ddsBytes = ms.ToArray();
-            }
-
-            byte[] webpBytes = await Task.Run(() => BuildSmartCroppedThumbWebp(ddsBytes, size), ct);
             string tmpPath = outPath + $".{Guid.NewGuid():N}.tmp";
-            await File.WriteAllBytesAsync(tmpPath, webpBytes, ct);
-            File.Move(tmpPath, outPath, overwrite: true);
+            try
+            {
+                await File.WriteAllBytesAsync(tmpPath, webp, ct);
+                File.Move(tmpPath, outPath, overwrite: true);
+            }
+            finally { File.Delete(tmpPath); }
             return outPath;
         }
-        finally
-        {
-            gate.Release();
-        }
+        finally { gate.Release(); }
     }
 
     private static byte[] BuildSmartCroppedThumbWebp(byte[] ddsBytes, int targetSize)
@@ -280,7 +231,7 @@ public sealed class TextureCacheService
         return data.ToArray();
     }
 
-    private static byte[] DecodeAndEncodeWebp(byte[] ddsBytes, byte[]? tintBytes, byte[]? alphaBytes, int maxSize)
+    private static byte[] DecodeAndEncodeTexture(byte[] ddsBytes, byte[]? tintBytes, byte[]? alphaBytes, int maxSize, bool dataMap)
     {
         using var bitmap = DecodeDdsToBitmap(ddsBytes, maxSize);
         SKBitmap toEncode = bitmap;
@@ -378,13 +329,19 @@ public sealed class TextureCacheService
                 }
             }
 
+            // Data maps use RGB, never transparency. Preserve RGB through browser premultiplication.
+            if (dataMap)
+            {
+                dstPixels ??= CopyPixels(toEncode, byteCount);
+                for (int i = 3; i < byteCount; i += 4) dstPixels[i] = 255;
+            }
             if (dstPixels != null)
                 Marshal.Copy(dstPixels, 0, toEncode.GetPixels(), byteCount);
 
             using var img = SKImage.FromBitmap(toEncode);
-            using var data = img.Encode(SKEncodedImageFormat.Webp, 90);
+            using var data = img.Encode(dataMap ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Webp, 90);
             if (data == null)
-                throw new InvalidOperationException("SkiaSharp failed to encode WebP.");
+                throw new InvalidOperationException("SkiaSharp failed to encode texture.");
             return data.ToArray();
         }
         finally
