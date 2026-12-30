@@ -5,7 +5,7 @@
   --panel-alt: #1f232c;
   --border: #2b313e;
   --text: #e6e9ef;
-  --muted: #939cad;
+  --muted: #a4aec0;
   --accent: #5e9cff;
   --accent-soft: rgba(94, 156, 255, 0.14);
   --ok: #3fbf7f;
@@ -1232,7 +1232,8 @@ input[type='range'] {
 }
 
 .wizard-modal {
-  width: min(640px, 100%);
+  width: min(660px, 100%);
+  max-height: 100%;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -1264,6 +1265,11 @@ input[type='range'] {
 }
 
 .wizard-body {
+  margin: 0;
+  border: 0;
+  min-width: 0;
+  overflow: auto;
+  counter-reset: step;
   padding: 16px 20px;
   display: flex;
   flex-direction: column;
@@ -1375,3 +1381,64 @@ input[type='range'] {
 }
 
 
+
+.tab-btn.active {
+  box-shadow: inset 0 -2px var(--accent);
+  font-weight: 600;
+}
+
+:where(button, select, input, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.wizard-header {
+  background: linear-gradient(115deg, var(--accent-soft), transparent);
+}
+
+.wizard-body > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.wizard-body > .wizard-field > label::before,
+.wizard-grid-2::before {
+  counter-increment: step;
+  content: counter(step, decimal-leading-zero);
+  color: var(--accent);
+  font-weight: 600;
+  margin-right: 8px;
+}
+
+.wizard-grid-2::before {
+  content: counter(step, decimal-leading-zero) "   默认配置";
+  grid-column: 1 / -1;
+  white-space: pre;
+}
+
+.wizard-field {
+  min-width: 0;
+}
+
+.wizard-field small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.wizard-body .pill.error,
+.wizard-status-msg {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.wizard-submit:not(:disabled) {
+  background: var(--accent);
+  color: #101928;
+}
+
+@media (max-width: 560px) {
+  .wizard-backdrop { padding: 8px; }
+  .wizard-grid-2 { grid-template-columns: 1fr; }
+  .wizard-input-row { flex-wrap: wrap; }
+  .wizard-input-row input { flex-basis: 100%; }
+}

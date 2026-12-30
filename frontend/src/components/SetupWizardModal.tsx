@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   applyConfig,
   browseFolder,
@@ -40,22 +40,14 @@ export function SetupWizardModal({
   const [inspect, setInspect] = useState<ConfigInspectResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!open) return
-    setMo2Root(initialMo2Root)
-    setGameDataDir(initialGameDataDir)
-    setProfile(initialProfile)
-    setDefaultPreset(initialPreset)
-    setError(null)
-    if (initialMo2Root.trim()) {
-      void runInspect(initialMo2Root, initialGameDataDir)
-    } else {
-      setInspect(null)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialMo2Root, initialGameDataDir, initialProfile, initialPreset])
+  const revision = useRef(0)
+  const timer = useRef<number | undefined>(undefined)
 
   const runInspect = useCallback(async (root: string, explicitDataDir?: string) => {
+    window.clearTimeout(timer.current)
+    const id = ++revision.current
+    setInspect(null)
+    setInspecting(false)
     const trimmed = root.trim()
     if (!trimmed) {
       setInspect(null)
@@ -65,6 +57,7 @@ export function SetupWizardModal({
     setError(null)
     try {
       const res = await inspectConfig(trimmed, explicitDataDir?.trim() || undefined)
+      if (id !== revision.current) return
       setInspect(res)
       if (!explicitDataDir?.trim() && res.detectedGameDataDir) {
         setGameDataDir(res.detectedGameDataDir)
@@ -77,11 +70,37 @@ export function SetupWizardModal({
         )
       }
     } catch (err) {
+      if (id !== revision.current) return
       setError(err instanceof Error ? err.message : String(err))
     } finally {
-      setInspecting(false)
+      if (id === revision.current) setInspecting(false)
     }
   }, [])
+
+  useEffect(() => {
+    if (!open) return
+    setMo2Root(initialMo2Root)
+    setGameDataDir(initialGameDataDir)
+    setProfile(initialProfile)
+    setDefaultPreset(initialPreset)
+    setError(null)
+    void runInspect(initialMo2Root, initialGameDataDir)
+    return () => {
+      revision.current++
+      window.clearTimeout(timer.current)
+    }
+  }, [open, initialMo2Root, initialGameDataDir, initialProfile, initialPreset, runInspect])
+
+  function editPaths(root: string, data: string) {
+    revision.current++
+    window.clearTimeout(timer.current)
+    setMo2Root(root)
+    setGameDataDir(data)
+    setInspect(null)
+    setError(null)
+    setInspecting(Boolean(root.trim()))
+    if (root.trim()) timer.current = window.setTimeout(() => void runInspect(root, data), 400)
+  }
 
   if (!open) return null
 
@@ -127,24 +146,24 @@ export function SetupWizardModal({
       <div className="wizard-modal" role="dialog" aria-modal="true" aria-label="初始化路径向导">
         <div className="wizard-header">
           <div>
-            <div className="wizard-title">Skyrim 3D 预览器 · 初始化路径向导</div>
-            <div className="wizard-subtitle">首次使用请选择你的 MO2 实例目录，程序将自动识别游戏路径与配置</div>
+            <div className="wizard-title">{required ? '初始化路径向导' : '路径与默认预设'}</div>
+            <div className="wizard-subtitle">选择 MO2 实例后，程序会自动查找游戏目录和当前配置。</div>
           </div>
           <span className="badge-ro">只读安全模式</span>
         </div>
 
-        <div className="wizard-body">
+        <fieldset disabled={saving} className="wizard-body">
           <div className="wizard-field">
-            <label className="field-label">
-              <span>MO2 根目录（包含 mods / profiles / ModOrganizer.ini）</span>
+            <label className="field-label" htmlFor="setup-mo2">
+              <span>MO2 实例目录</span>
             </label>
+            <small>选择包含 mods 和 profiles 的上级目录。</small>
             <div className="wizard-input-row">
-              <input
+              <input id="setup-mo2"
                 type="text"
-                placeholder="例如 D:\MAOMAO V1RE"
+                placeholder="例如 D:\Modding\MO2"
                 value={mo2Root}
-                onChange={(e) => setMo2Root(e.target.value)}
-                onBlur={() => void runInspect(mo2Root, gameDataDir)}
+                onChange={(e) => editPaths(e.target.value, '')}
               />
               {canBrowseFolder && (
                 <button type="button" className="btn" onClick={handleBrowseMo2}>
@@ -155,15 +174,35 @@ export function SetupWizardModal({
                 type="button"
                 className="btn"
                 disabled={inspecting || !mo2Root.trim()}
-                onClick={() => void runInspect(mo2Root, '')}
+                onClick={() => void runInspect(mo2Root, gameDataDir)}
               >
                 {inspecting ? '检测中...' : '检测路径'}
               </button>
             </div>
           </div>
 
+          <div className="wizard-field">
+            <label className="field-label" htmlFor="setup-data">
+              <span>游戏 Data 目录</span>
+            </label>
+            <small>自动识别有误时，请指定包含 Skyrim.esm 的 Data 文件夹。</small>
+            <div className="wizard-input-row">
+              <input id="setup-data"
+                type="text"
+                placeholder="例如 D:\...\Skyrim Special Edition\Data"
+                value={gameDataDir}
+                onChange={(e) => editPaths(mo2Root, e.target.value)}
+              />
+              {canBrowseFolder && (
+                <button type="button" className="btn" onClick={handleBrowseData}>
+                  浏览...
+                </button>
+              )}
+            </div>
+          </div>
+
           {inspect && (
-            <div className={`wizard-status-box ${inspect.mo2RootValid && inspect.gameDataValid ? 'wizard-status-ok' : 'wizard-status-warn'}`}>
+            <div role="status" className={`wizard-status-box ${inspect.mo2RootValid && inspect.gameDataValid ? 'wizard-status-ok' : 'wizard-status-warn'}`}>
               <div className="wizard-status-msg">{inspect.message}</div>
               <div className="wizard-checks">
                 <span className={inspect.hasModOrganizerIni ? 'chk-ok' : 'chk-muted'}>
@@ -182,34 +221,12 @@ export function SetupWizardModal({
             </div>
           )}
 
-          <div className="wizard-field">
-            <label className="field-label">
-              <span>游戏 Data 目录（自动识别，也可手动指定）</span>
-            </label>
-            <div className="wizard-input-row">
-              <input
-                type="text"
-                placeholder="例如 D:\...\Skyrim Special Edition\Data"
-                value={gameDataDir}
-                onChange={(e) => setGameDataDir(e.target.value)}
-                onBlur={() => {
-                  if (mo2Root.trim()) void runInspect(mo2Root, gameDataDir)
-                }}
-              />
-              {canBrowseFolder && (
-                <button type="button" className="btn" onClick={handleBrowseData}>
-                  浏览...
-                </button>
-              )}
-            </div>
-          </div>
-
           <div className="wizard-grid-2">
             <div className="wizard-field">
-              <label className="field-label">
+              <label className="field-label" htmlFor="setup-profile">
                 <span>默认 MO2 配置 (Profile)</span>
               </label>
-              <select
+              <select id="setup-profile"
                 value={profile}
                 onChange={(e) => setProfile(e.target.value)}
                 disabled={!inspect || inspect.profiles.length === 0}
@@ -228,12 +245,12 @@ export function SetupWizardModal({
             </div>
 
             <div className="wizard-field">
-              <label className="field-label">
+              <label className="field-label" htmlFor="setup-preset">
                 <span>默认 BodySlide 预设名（可选）</span>
               </label>
-              <input
+              <input id="setup-preset"
                 type="text"
-                placeholder="留空自动选择首个预设（如 MAOMAO）"
+                placeholder="留空使用首个预设"
                 value={defaultPreset}
                 onChange={(e) => setDefaultPreset(e.target.value)}
               />
@@ -241,15 +258,15 @@ export function SetupWizardModal({
           </div>
 
           <div className="wizard-note">
-            仅以只读方式读取 MO2 与游戏目录，绝不修改任何游戏文件；配置（user-config.json）与贴图缓存仅保存在程序本地目录，可随时在右侧栏「身形外观」中重新设置。
+            配置和贴图缓存保存在本地。之后可在右栏「设置」中更改路径。
           </div>
 
           {error && (
-            <div className="pill error" style={{ maxWidth: '100%' }}>
+            <div role="alert" className="pill error" style={{ maxWidth: '100%' }}>
               {error}
             </div>
           )}
-        </div>
+        </fieldset>
 
         <div className="wizard-footer">
           {!required && (

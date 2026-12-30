@@ -41,6 +41,7 @@ An offline desktop tool for *The Elder Scrolls V: Skyrim SE/AE* that lets you pr
    - Click **Save & Enter Preview**.
 4. Use the **left sidebar** to browse/search outfits (one-click equip/unequip full sets, pagination) or tattoos.
 5. Use the **right sidebar** to remove or clear equipped items and tattoo layers, adjust tattoo color/opacity/order, or switch face presets, hair, BodySlide presets, weight, and independent face/body skin brightness.
+   - Open **Settings** in the right sidebar to switch MO2 profiles, edit paths and defaults, change session quality, or expand diagnostics to inspect rendering statistics and release unused textures.
 6. Use the **bottom viewport dock** for camera presets, auto-rotate, wireframe mode, and studio lighting/environment settings (light azimuth, exposure, IBL intensity, background themes).
 7. **Controls**: Left-drag to orbit, Right-drag to pan, Scroll to zoom. Click the `⚙` icon (top-left) or the setup button in the right sidebar anytime to reconfigure MO2 paths.
 

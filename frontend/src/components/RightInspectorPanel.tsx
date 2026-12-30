@@ -152,7 +152,7 @@ export function RightInspectorPanel({
 }: RightInspectorPanelProps) {
   const [showStats, setShowStats] = useState(false)
   const [released, setReleased] = useState<number | null>(null)
-  const [rightTab, setRightTab] = useState<'loadout' | 'appearance'>('loadout')
+  const [rightTab, setRightTab] = useState<'loadout' | 'appearance' | 'settings'>('loadout')
   const equippedList = Object.values(equipped)
 
   return (
@@ -182,7 +182,7 @@ export function RightInspectorPanel({
         </div>
       </div>
 
-      <div className="tabs tabs-2">
+      <div className="tabs">
         <button
           type="button"
           className={`tab-btn${rightTab === 'loadout' ? ' active' : ''}`}
@@ -197,9 +197,16 @@ export function RightInspectorPanel({
         >
           身形外观
         </button>
+        <button
+          type="button"
+          className={`tab-btn${rightTab === 'settings' ? ' active' : ''}`}
+          onClick={() => setRightTab('settings')}
+        >
+          设置
+        </button>
       </div>
 
-      <div className="sidebar-right-body">
+      <div key={rightTab} className="sidebar-right-body">
         {rightTab === 'loadout' ? (
           <>
             {/* Section 1: Equipped Outfit */}
@@ -373,7 +380,7 @@ export function RightInspectorPanel({
               )}
             </div>
           </>
-        ) : (
+        ) : rightTab === 'appearance' ? (
           <>
             {/* Face preset & hair */}
             <div className="section inspector-section">
@@ -580,6 +587,9 @@ export function RightInspectorPanel({
               </div>
             </div>
 
+          </>
+        ) : (
+          <>
             {/* MO2 profile */}
             <div className="section inspector-section">
               <div className="section-title">
@@ -597,7 +607,7 @@ export function RightInspectorPanel({
                 ))}
               </select>
               <button type="button" className="btn" disabled={switchingProfile} onClick={onOpenSetup}>
-                路径与初始化设置
+                配置路径与默认预设
               </button>
             </div>
 
