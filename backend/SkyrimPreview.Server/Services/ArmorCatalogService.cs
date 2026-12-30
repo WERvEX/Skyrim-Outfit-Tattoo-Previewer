@@ -173,7 +173,7 @@ public sealed class ArmorCatalogService
         toWait.GetAwaiter().GetResult();
     }
 
-    public ArmorPluginListResponse ListPlugins(string? filter, string? query)
+    public ArmorPluginListResponse ListPlugins(string? filter, string? query, string? scope)
     {
         EnsureIndexed();
         lock (_lock)
@@ -186,11 +186,12 @@ public sealed class ArmorCatalogService
             {
                 string q = query.Trim();
                 items = items.Where(p =>
-                    p.ModName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                    p.PluginName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                    (_pluginDetails.TryGetValue(p.PluginName, out var detail) &&
+                    (scope is not ("tag" or "plugin") && p.ModName.Contains(q, StringComparison.OrdinalIgnoreCase)) ||
+                    (scope == "plugin" || scope == null || scope == "all") && p.PluginName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    scope is not ("mod" or "plugin") && (_pluginDetails.TryGetValue(p.PluginName, out var detail) &&
                      detail.Groups.Any(g =>
                          g.BaseName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                         g.SlotLabels.Any(label => label.Contains(q, StringComparison.OrdinalIgnoreCase)) ||
                          g.Variants.Any(v => v.Name.Contains(q, StringComparison.OrdinalIgnoreCase)))));
             }
 
@@ -223,6 +224,7 @@ public sealed class ArmorCatalogService
     private void BuildIndex()
     {
         var sw = Stopwatch.StartNew();
+        var order = _vfs.GetDisplayOrder();
         var loadOrder = _vfs.GetEnabledPluginLoadOrder();
 
         var txstMap = new Dictionary<FormKey, TxstEntry>();
@@ -469,8 +471,7 @@ public sealed class ArmorCatalogService
         }
 
         summaries = summaries
-            .OrderByDescending(s => s.IsClothingMod)
-            .ThenBy(s => s.IsVanilla ? 1 : 0)
+            .OrderBy(s => order.GetValueOrDefault(s.ModName, int.MaxValue))
             .ThenBy(s => s.ModName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(s => s.PluginName, StringComparer.OrdinalIgnoreCase)
             .ToList();

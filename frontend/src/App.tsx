@@ -211,6 +211,19 @@ export default function App() {
     }
   }, [viewerReady, parts, visibility, isBasePartCovered])
 
+  const saveQueue = useRef(Promise.resolve())
+  const remember = (change: { face?: string; body?: string; weight?: number }) => {
+    if (!status) return
+    const body = JSON.stringify({ root: status.mo2Root, profile: status.activeProfile,
+      face: selectedFaceId, body: selectedPreset, weight, ...change })
+    saveQueue.current = saveQueue.current.then(async () => {
+      const response = await fetch('/api/selection', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true,
+      })
+      if (!response.ok) throw new Error(String(response.status))
+    }).catch(() => setErrorMessage(t('无法保存预设', 'Could not save presets')))
+  }
+
   const loadMetadata = useCallback(async () => {
     setErrorMessage(null)
     setLoadingLabel(t("正在检查配置与索引 MO2 资产..."))
@@ -228,20 +241,25 @@ export default function App() {
       return
     }
 
-    const [pr, base, faces] = await Promise.all([
+    const [pr, base, faces, saved] = await Promise.all([
       fetchPresets(),
       fetchBaseCharacter(),
       fetchFacePresets(),
+      fetch('/api/selection').then(r => r.json()).catch(() => null),
+
     ])
     if (request !== metadataRequest.current) return
     setPresets(pr)
     setFacePresets(faces)
     setParts(base.parts)
     setHairOptions(base.hairOptions)
-    setSelectedPreset((prev) => (prev && pr.some((p) => p.id === prev) ? prev : base.defaultPreset || st.defaultPreset || ''))
+    const cached = saved?.root === st.mo2Root && saved?.profile === st.activeProfile ? saved : null
+    setWeight(Number.isInteger(cached?.weight) && cached.weight >= 0 && cached.weight <= 100 ? cached.weight : 100)
+    setSelectedPreset(cached?.body === '' || pr.some(p => p.id === cached?.body)
+      ? cached.body : base.defaultPreset || st.defaultPreset || '')
 
-    setSelectedFaceId((prev) => {
-      if (prev && faces.some((f) => f.id === prev)) return prev
+    setSelectedFaceId(() => {
+      if (cached?.face === '' || faces.some(f => f.id === cached?.face)) return cached.face
       const preferredName = (st.defaultPreset || '').toLowerCase()
       const preferred = preferredName ? faces.find((f) => f.id.toLowerCase() === preferredName) : faces[0]
       return preferred?.id ?? ''
@@ -806,9 +824,8 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {!sidebarCollapsed && (
-        <>
-          <aside className="sidebar" style={{ width: sidebarWidth }}>
+      <div style={{ display: sidebarCollapsed ? 'none' : 'contents' }}>
+          <aside className="sidebar" style={{ width: sidebarWidth, '--rail': sidebarWidth + 'px' } as React.CSSProperties}>
             <div className="sidebar-header">
               <div className="app-title">
                 <span>{t("Skyrim 3D 预览器")}</span>
@@ -852,8 +869,7 @@ export default function App() {
               </button>
             </div>
 
-            <div className="sidebar-body">
-              {activeTab === 'wardrobe' ? (
+            <div className="sidebar-body" hidden={activeTab !== 'wardrobe'}>
                 <WardrobePanel
                   key={`w-${catalogEpoch}`}
                   equipped={equipped}
@@ -862,18 +878,17 @@ export default function App() {
                   onUnequipPlugin={handleUnequipPlugin}
                   onEquipFullSet={handleEquipFullSet}
                 />
-              ) : (
+            </div>
+            <div className="sidebar-body" hidden={activeTab !== 'tattoo'}>
                 <TattooPanel
                   key={`t-${catalogEpoch}`}
                   activeLayerIds={activeTattooIds}
                   onAddOrToggle={handleAddOrToggleTattoo}
                 />
-              )}
             </div>
           </aside>
           <div className="sidebar-resizer" onMouseDown={startSidebarResize} title={t("拖动调整侧栏宽度")} />
-        </>
-      )}
+      </div>
 
       <main style={{ flex: 1, height: '100%', minWidth: 0 }}>
         <Viewport3D
@@ -931,7 +946,7 @@ export default function App() {
           onProfileChange={handleProfileChange}
           facePresets={facePresets}
           selectedFaceId={selectedFaceId}
-          onSelectFaceId={setSelectedFaceId}
+          onSelectFaceId={value => { setSelectedFaceId(value); remember({ face: value }) }}
           activeFacePreset={activeFacePreset}
           showPresetHair={showPresetHair}
           onShowPresetHairChange={setShowPresetHair}
@@ -946,9 +961,9 @@ export default function App() {
           onHairTintChange={handleHairTint}
           presets={presets}
           selectedPreset={selectedPreset}
-          onSelectPreset={setSelectedPreset}
+          onSelectPreset={value => { setSelectedPreset(value); remember({ body: value }) }}
           weight={weight}
-          onWeightChange={setWeight}
+          onWeightChange={value => { setWeight(value); remember({ weight: value }) }}
           faceSkinBrightness={faceSkinBrightness}
           onFaceSkinBrightnessChange={handleFaceSkinBrightnessChange}
           bodySkinBrightness={bodySkinBrightness}

@@ -99,12 +99,12 @@ public sealed class TattooCatalogService
         toWait.GetAwaiter().GetResult();
     }
 
-    public TattooPackListResponse ListPacks(string? area, string? source, string? query)
+    public TattooPackListResponse ListPacks(string? area, string? source, string? query, string? scope)
     {
         EnsureIndexed();
         lock (_lock)
         {
-            var filteredItems = FilterItems(_items, null, area, source, query);
+            var filteredItems = FilterItems(_items, null, area, source, query, scope);
             var packs = filteredItems
                 .GroupBy(i => i.PackId, StringComparer.OrdinalIgnoreCase)
                 .Select(g =>
@@ -113,15 +113,13 @@ public sealed class TattooCatalogService
                     var areas = g.Select(x => x.Area).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
                     return new TattooPackSummary(first.PackId, first.PackName, first.Source, first.SourceMod, g.Count(), areas);
                 })
-                .OrderByDescending(p => p.Source == "slavetats" ? 1 : 0)
-                .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             return new TattooPackListResponse(BuildStatusUnsafe(), packs);
         }
     }
 
-    public TattooItemListResponse ListItems(string? packId, string? area, string? source, string? query, int page, int pageSize)
+    public TattooItemListResponse ListItems(string? packId, string? area, string? source, string? query, string? scope, int page, int pageSize)
     {
         EnsureIndexed();
         int safePage = Math.Max(0, page);
@@ -129,7 +127,7 @@ public sealed class TattooCatalogService
 
         lock (_lock)
         {
-            var filtered = FilterItems(_items, packId, area, source, query).ToList();
+            var filtered = FilterItems(_items, packId, area, source, query, scope).ToList();
             var slice = filtered.Skip(safePage * safeSize).Take(safeSize).ToList();
             return new TattooItemListResponse(BuildStatusUnsafe(), filtered.Count, safePage, safeSize, slice);
         }
@@ -147,7 +145,7 @@ public sealed class TattooCatalogService
         string? packId,
         string? area,
         string? source,
-        string? query)
+        string? query, string? scope)
     {
         if (!string.IsNullOrWhiteSpace(packId))
             items = items.Where(i => string.Equals(i.PackId, packId.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -162,9 +160,9 @@ public sealed class TattooCatalogService
         {
             string q = query.Trim();
             items = items.Where(i =>
-                i.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                i.PackName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                i.SourceMod.Contains(q, StringComparison.OrdinalIgnoreCase));
+                scope != "mod" && (i.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                i.PackName.Contains(q, StringComparison.OrdinalIgnoreCase)) ||
+                scope != "tag" && i.SourceMod.Contains(q, StringComparison.OrdinalIgnoreCase));
         }
 
         return items;
@@ -215,7 +213,7 @@ public sealed class TattooCatalogService
                     string area = NormalizeArea(GetStringProp(el, "area"), texPath, entry.ModName);
                     string? colorHex = TryGetColorHex(el);
 
-                    string packId = $"st:{packName.ToLowerInvariant()}";
+                    string packId = $"st{entry.ModName.Length}:{entry.ModName.ToLowerInvariant()}:{packName.ToLowerInvariant()}";
                     string id = MakeShortId($"{packId}|{texPath}");
 
                     seenTextures.Add(texPath);
@@ -245,7 +243,7 @@ public sealed class TattooCatalogService
                 string name = Path.GetFileNameWithoutExtension(entry.FullPath).Replace('_', ' ').Trim();
                 string area = InferAreaFromPath(entry.VirtualPath, entry.ModName);
 
-                string packId = $"rm:{packName.ToLowerInvariant()}";
+                string packId = $"rm{entry.ModName.Length}:{entry.ModName.ToLowerInvariant()}:{packName.ToLowerInvariant()}";
                 string id = MakeShortId($"{packId}|{entry.VirtualPath}");
 
                 seenTextures.Add(entry.VirtualPath);
@@ -268,12 +266,19 @@ public sealed class TattooCatalogService
             string name = Path.GetFileNameWithoutExtension(entry.FullPath).Replace('_', ' ').Trim();
             string area = InferAreaFromPath(entry.VirtualPath, entry.ModName);
 
-            string packId = $"rm:{packName.ToLowerInvariant()}";
+            string packId = $"rm{entry.ModName.Length}:{entry.ModName.ToLowerInvariant()}:{packName.ToLowerInvariant()}";
             string id = MakeShortId($"{packId}|{entry.VirtualPath}");
 
             seenTextures.Add(entry.VirtualPath);
             items.Add(new TattooItemInfo(id, name, packId, packName, "racemenu", entry.ModName, area, entry.VirtualPath, null));
         }
+
+        var order = _vfs.GetDisplayOrder();
+        items = items.OrderBy(i => order.GetValueOrDefault(i.SourceMod, int.MaxValue))
+            .ThenBy(i => i.SourceMod, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(i => i.PackName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(i => i.Source)
+            .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
         var packs = items
             .GroupBy(i => i.PackId, StringComparer.OrdinalIgnoreCase)
@@ -283,8 +288,6 @@ public sealed class TattooCatalogService
                 var areas = g.Select(x => x.Area).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
                 return new TattooPackSummary(first.PackId, first.PackName, first.Source, first.SourceMod, g.Count(), areas);
             })
-            .OrderByDescending(p => p.Source == "slavetats" ? 1 : 0)
-            .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         sw.Stop();

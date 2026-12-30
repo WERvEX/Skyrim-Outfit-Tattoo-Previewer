@@ -8,6 +8,8 @@ namespace SkyrimPreview.Server;
 
 public static class PreviewServerHost
 {
+    public sealed record PreviewSelection(string Root, string Profile, string Face, string Body, int Weight);
+
     public sealed record HostOptions(
         string AppRootDir,
         string WebRootPath,
@@ -140,6 +142,33 @@ public static class PreviewServerHost
                 ReadOnlyMode: true);
         }
 
+        string SelectionPath()
+        {
+            var key = System.Text.Encoding.UTF8.GetBytes(vfs.Mo2Root + "\0" + vfs.ActiveProfile);
+            var id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(key));
+            return Path.Combine(cacheDir, $"selection-{id}.json");
+        }
+        var selectionLock = new object();
+        app.MapGet("/api/selection", () =>
+        {
+            var path = SelectionPath();
+            lock (selectionLock)
+                return Results.Text(File.Exists(path) ? File.ReadAllText(path) : "null", "application/json");
+        });
+        app.MapPost("/api/selection", (PreviewSelection selection) =>
+        {
+            if (selection.Profile != vfs.ActiveProfile || selection.Root != vfs.Mo2Root)
+                return Results.Conflict();
+            var path = SelectionPath();
+            lock (selectionLock)
+            {
+                Directory.CreateDirectory(cacheDir);
+                File.WriteAllText(path + ".tmp", System.Text.Json.JsonSerializer.Serialize(selection, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+                File.Move(path + ".tmp", path, true);
+            }
+            return Results.Ok();
+        });
+
         app.MapGet("/api/status", () => Results.Ok(BuildStatus()));
 
         app.MapPost("/api/config/inspect", (ConfigInspectRequest req) =>
@@ -244,11 +273,11 @@ public static class PreviewServerHost
 
         app.MapGet("/api/face-presets", () => Results.Ok(facePresets.ListPresets()));
 
-        app.MapGet("/api/armors/plugins", (string? filter, string? q) =>
+        app.MapGet("/api/armors/plugins", (string? filter, string? q, string? scope) =>
         {
             if (!vfs.IsConfigured)
                 return Results.Ok(new ArmorPluginListResponse(new ArmorCatalogStatus(false, 0, 0, 0, 0, null), []));
-            return Results.Ok(armorCatalog.ListPlugins(filter, q));
+            return Results.Ok(armorCatalog.ListPlugins(filter, q, scope));
         });
 
         app.MapGet("/api/armors/plugin/{pluginName}", (string pluginName) =>
@@ -373,18 +402,18 @@ public static class PreviewServerHost
             }
         });
 
-        app.MapGet("/api/tattoos/packs", (string? area, string? source, string? q) =>
+        app.MapGet("/api/tattoos/packs", (string? area, string? source, string? q, string? scope) =>
         {
             if (!vfs.IsConfigured)
                 return Results.Ok(new TattooPackListResponse(new TattooCatalogStatus(false, 0, 0, 0, 0, 0, null), []));
-            return Results.Ok(tattooCatalog.ListPacks(area, source, q));
+            return Results.Ok(tattooCatalog.ListPacks(area, source, q, scope));
         });
 
-        app.MapGet("/api/tattoos/items", (string? pack, string? area, string? source, string? q, int? page, int? pageSize) =>
+        app.MapGet("/api/tattoos/items", (string? pack, string? area, string? source, string? q, string? scope, int? page, int? pageSize) =>
         {
             if (!vfs.IsConfigured)
                 return Results.Ok(new TattooItemListResponse(new TattooCatalogStatus(false, 0, 0, 0, 0, 0, null), 0, 0, pageSize ?? 60, []));
-            return Results.Ok(tattooCatalog.ListItems(pack, area, source, q, page ?? 0, pageSize ?? 60));
+            return Results.Ok(tattooCatalog.ListItems(pack, area, source, q, scope, page ?? 0, pageSize ?? 60));
         });
 
         app.MapGet("/api/tattoo/thumb", async (string? path, int? size, HttpContext ctx, CancellationToken ct) =>

@@ -1461,3 +1461,71 @@ html[lang=en] .app-title { font-size: 13px; }
 html[lang=en] .right-quick-bar,
 html[lang=en] .app-title { flex-wrap: wrap; }
 html[lang=en] .right-quick-actions .btn { padding-inline: 5px; }
+
+/* Catalog rails and independently scrolling detail panes */
+.sidebar-body[hidden] { display: none; }
+.sidebar-body > * { flex-shrink: 0; }
+.sidebar {
+  background: linear-gradient(155deg, #202a38, #141921 52%);
+  --accent: #83d7ca;
+  --accent-soft: #66d6c01c;
+  --border: #344152;
+}
+.sidebar-header { background: transparent; }
+.sidebar .sticky-controls {
+  background: #1c2531;
+  border-radius: 12px;
+  box-shadow: 0 6px 16px #080e1759;
+}
+.catalog-search { display: grid; grid-template-columns: 40% 1fr; gap: 6px; }
+.catalog-search > * { width: 100%; min-width: 0; }
+.sidebar :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sidebar .plugin-card {
+  background: #1c232e;
+  text-align: left;
+  transition: border-color .15s, background .15s;
+}
+.sidebar .plugin-card:hover { border-color: #567284; background: #222f3d; }
+.sidebar .plugin-card.current {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
+  background: #213638;
+}
+.plugin-header { padding: 11px 12px; }
+.plugin-mod { font-size: 13px; line-height: 1.5; }
+.plugin-esp { font-size: 11px; margin-top: 3px; }
+.plugin-meta small, .pack-count { color: var(--accent); font-size: 11px; }
+.pack-count { background: var(--accent-soft); padding: 4px 7px; border-radius: 6px; }
+.catalog-detail {
+  position: fixed;
+  left: min(calc(var(--rail) + 9px), calc(100vw - 320px));
+  top: 12px;
+  bottom: 12px;
+  z-index: 30;
+  width: min(370px, max(308px, 25vw), 96vw);
+  display: flex;
+  flex-direction: column;
+  background: #171e28;
+  color: var(--text);
+  border: 1px solid #425563;
+  border-radius: 14px;
+  box-shadow: 8px 14px 40px #060a1080;
+  overflow: hidden;
+  cursor: default;
+}
+.catalog-detail header, .detail-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px;
+  background: #22323c;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.catalog-detail header small { display: block; margin-top: 5px; color: var(--muted); }
+.catalog-detail header button { flex: none; }
+.detail-scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.detail-scroll .tat-grid { padding: 10px; grid-template-columns: repeat(3,minmax(0,1fr)); }
+.detail-scroll .plugin-items { padding: 10px; gap: 8px; }
+.detail-pages { position: sticky; bottom: 0; font-size: 12px; padding: 10px; }

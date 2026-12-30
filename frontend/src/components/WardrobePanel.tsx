@@ -1,3 +1,4 @@
+import { CatalogSearch, Details } from './Catalog'
 import { t } from '../i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -40,6 +41,7 @@ export function WardrobePanel({
 }: WardrobePanelProps) {
   const listTopRef = useRef<HTMLDivElement | null>(null)
   const [filter, setFilter] = useState<'clothing' | 'all'>('clothing')
+  const [scope, setScope] = useState('all')
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [page, setPage] = useState(1)
@@ -50,7 +52,7 @@ export function WardrobePanel({
   const [loadingList, setLoadingList] = useState(false)
   const [listError, setListError] = useState<string | null>(null)
 
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [selected, setSelected] = useState('')
   const [detailsCache, setDetailsCache] = useState<Record<string, ArmorPluginDetail>>({})
   const [loadingDetail, setLoadingDetail] = useState<Record<string, boolean>>({})
 
@@ -60,14 +62,15 @@ export function WardrobePanel({
   }, [query])
 
   useEffect(() => {
+    setSelected('')
     setPage(1)
-  }, [filter, debouncedQuery, pageSize])
+  }, [filter, debouncedQuery, pageSize, scope])
 
   useEffect(() => {
     let cancelled = false
     setLoadingList(true)
     setListError(null)
-    fetchArmorPlugins(filter, debouncedQuery)
+    fetchArmorPlugins(filter, debouncedQuery, scope)
       .then((res) => {
         if (cancelled) return
         setCatalogStatus(res.status)
@@ -82,7 +85,7 @@ export function WardrobePanel({
     return () => {
       cancelled = true
     }
-  }, [filter, debouncedQuery])
+  }, [filter, debouncedQuery, scope])
 
   const totalPages = Math.max(1, Math.ceil(plugins.length / pageSize))
   const safePage = Math.min(page, totalPages)
@@ -93,6 +96,7 @@ export function WardrobePanel({
 
   const goToPage = (next: number) => {
     const clamped = Math.max(1, Math.min(totalPages, next))
+    setSelected('')
     setPage(clamped)
     const scroller = listTopRef.current?.closest('.sidebar-body')
     if (scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' })
@@ -105,8 +109,6 @@ export function WardrobePanel({
     }
     return counts
   }, [equipped])
-
-  const hasExpanded = useMemo(() => Object.values(expanded).some(Boolean), [expanded])
 
   const ensureDetail = async (pluginName: string): Promise<ArmorPluginDetail | null> => {
     if (detailsCache[pluginName]) return detailsCache[pluginName]
@@ -124,18 +126,15 @@ export function WardrobePanel({
   }
 
   const toggleExpand = async (pluginName: string) => {
-    const nextOpen = !expanded[pluginName]
-    setExpanded((prev) => ({ ...prev, [pluginName]: nextOpen }))
-    if (nextOpen && !detailsCache[pluginName]) {
-      await ensureDetail(pluginName)
-    }
+    setSelected(selected === pluginName ? '' : pluginName)
+    if (selected !== pluginName) await ensureDetail(pluginName)
   }
 
   const handleFullSetClick = async (e: React.MouseEvent, pluginName: string) => {
     e.stopPropagation()
     const request = ensureDetail(pluginName)
     onEquipFullSet(request)
-    if (await request) setExpanded((prev) => ({ ...prev, [pluginName]: true }))
+    setSelected(pluginName)
   }
 
   const handleUnequipPluginClick = (e: React.MouseEvent, pluginName: string) => {
@@ -154,12 +153,7 @@ export function WardrobePanel({
               : t("扫描中...")}
           </span>
         </div>
-        <input
-          type="text"
-          placeholder={t("搜索 Mod、ESP 或服装名称...")}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <CatalogSearch scope={scope} onScope={setScope} query={query} onQuery={setQuery} armor />
         <div className="wardrobe-filter-bar">
           <div className="filter-pills-2">
             <button
@@ -177,11 +171,7 @@ export function WardrobePanel({
               {t("全部插件")}
             </button>
           </div>
-          {hasExpanded && (
-            <button type="button" className="btn-xs secondary" onClick={() => setExpanded({})}>
-              {t("全部收起")}
-            </button>
-          )}
+
         </div>
 
         {!loadingList && plugins.length > 0 && (
@@ -236,17 +226,18 @@ export function WardrobePanel({
       ) : (
         <div className="plugin-list">
           {pagedPlugins.map((pl) => {
-            const isOpen = Boolean(expanded[pl.pluginName])
+            const isOpen = selected === pl.pluginName
             const detail = detailsCache[pl.pluginName]
             const isLoadingD = Boolean(loadingDetail[pl.pluginName])
             const wornCount = wornCountByPlugin[pl.pluginName] ?? 0
             return (
-              <div key={pl.pluginName} className={`plugin-card${wornCount > 0 ? ' has-worn' : ''}`}>
+              <div key={pl.pluginName} className={`plugin-card${isOpen ? ' current' : ''}${wornCount > 0 ? ' has-worn' : ''}`}>
                 <div className="plugin-header" onClick={() => toggleExpand(pl.pluginName)}>
-                  <div className="plugin-meta">
+                  <div className="plugin-meta" role="button" tabIndex={0} aria-expanded={isOpen}
+                    onKeyDown={e => { if (e.key === 'Enter') void toggleExpand(pl.pluginName) }}>
                     <div className="plugin-mod-row">
                       <span className="plugin-mod" title={pl.modName}>
-                        {isOpen ? '▾ ' : '▸ '}
+                        {isOpen ? '◆ ' : '▸ '}
                         {pl.modName}
                       </span>
                       {wornCount > 0 && <span className="worn-count-badge">{t("已穿")} {wornCount}</span>}
@@ -274,8 +265,9 @@ export function WardrobePanel({
                 </div>
 
                 {isOpen && (
+                  <Details title={pl.modName} subtitle={pl.pluginName} close={() => setSelected('')}>
                   <div className="plugin-items">
-                    {isLoadingD || !detail ? (
+                    {!detail && !isLoadingD ? <div className="muted-note">{listError}</div> : !detail ? (
                       <div className="muted-note">{t("加载款式列表...")}</div>
                     ) : (
                       detail.groups.map((grp) => {
@@ -329,6 +321,7 @@ export function WardrobePanel({
                       })
                     )}
                   </div>
+                  </Details>
                 )}
               </div>
             )

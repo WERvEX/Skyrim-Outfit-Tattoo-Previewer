@@ -1,3 +1,4 @@
+import { CatalogSearch, Details } from './Catalog'
 import { t } from '../i18n'
 import { useEffect, useState } from 'react'
 import {
@@ -26,6 +27,7 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
   const [area, setArea] = useState<'all' | TattooArea>('all')
   const [source, setSource] = useState<'all' | 'slavetats' | 'racemenu'>('all')
   const [packId, setPackId] = useState('')
+  const [scope, setScope] = useState('all')
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
 
@@ -44,7 +46,9 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
 
   useEffect(() => {
     let cancelled = false
-    fetchTattooPacks(area, source, debouncedQuery)
+    setError(null)
+    setPage(0)
+    fetchTattooPacks(area, source, debouncedQuery, scope)
       .then((res) => {
         if (cancelled) return
         setStatus(res.status)
@@ -58,44 +62,29 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
     return () => {
       cancelled = true
     }
-  }, [area, source, debouncedQuery])
+  }, [area, source, debouncedQuery, scope])
 
   useEffect(() => {
     let cancelled = false
+    if (!packId) return
     setLoading(true)
-    setError(null)
-    fetchTattooItems(packId, area, source, debouncedQuery, 0, 60)
-      .then((res) => {
+    setItems([])
+    fetchTattooItems(packId, area, source, debouncedQuery, page, 60, scope)
+      .then(res => {
         if (cancelled) return
-        setStatus(res.status)
         setItems(res.items)
         setTotalMatched(res.totalMatched)
-        setPage(0)
-        setLoading(false)
       })
-      .catch((err) => {
-        if (cancelled) return
-        setError(err instanceof Error ? err.message : String(err))
-        setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [packId, area, source, debouncedQuery])
+      .catch(err => { if (!cancelled) setError(String(err)) })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [packId, area, source, debouncedQuery, scope, page])
 
-  const loadMore = async () => {
-    const nextPage = page + 1
-    setLoading(true)
-    try {
-      const res = await fetchTattooItems(packId, area, source, debouncedQuery, nextPage, 60)
-      setItems((prev) => [...prev, ...res.items])
-      setTotalMatched(res.totalMatched)
-      setPage(nextPage)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setLoading(false)
-    }
+  const current = packs.find(p => p.id === packId)
+  const choose = (id: string) => {
+    setPage(0)
+    setError(null)
+    setPackId(id)
   }
 
   return (
@@ -107,12 +96,7 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
             {status?.ready ? t(`${status.packCount} 包 / ${status.totalItems} 张`, `${status.packCount} packs / ${status.totalItems} tattoos`) : t("扫描中...")}
           </span>
         </div>
-        <input
-          type="text"
-          placeholder={t("搜索纹身名、分组或 Mod...")}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <CatalogSearch scope={scope} onScope={setScope} query={query} onQuery={setQuery} />
         <div className="filter-pills-5">
           {(['all', 'body', 'face', 'hands', 'feet'] as const).map((a) => (
             <button
@@ -148,14 +132,13 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
             RaceMenu
           </button>
         </div>
-        <select value={packId} onChange={(e) => setPackId(e.target.value)}>
-          <option value="">{t("全部纹身包 (")}{packs.length})</option>
-          {packs.map((p) => (
-            <option key={p.id} value={p.id}>
-              [{p.source === 'slavetats' ? 'ST' : 'RM'}] {p.name} ({p.itemCount})
-            </option>
-          ))}
-        </select>
+        <div className="pager-compact">
+          <span className="pager-info">{t('匹配纹身包', 'Matching packs')} · {packs.length}</span>
+          <button className="btn-xs secondary" onClick={() => {
+            setArea('all'); setSource('all'); setScope('all'); setQuery(''); choose('')
+          }}>{t('重置筛选', 'Reset')}</button>
+        </div>
+
       </div>
 
       {error && (
@@ -164,6 +147,24 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
         </div>
       )}
 
+      <div className="plugin-list">
+        {status && !packs.length && <div className="muted-note">{t("没有找到匹配的纹身")}</div>}
+        {packs.map(pack => (
+          <button key={pack.id} className={`plugin-card plugin-header${pack.id === packId ? ' current' : ''}`}
+            onClick={() => choose(pack.id === packId ? '' : pack.id)} aria-expanded={pack.id === packId}>
+            <div className="plugin-meta">
+              <div className="plugin-mod" title={pack.sourceMod}>{pack.sourceMod}</div>
+              <div className="plugin-esp" title={pack.name}>
+                {pack.source === 'slavetats' ? 'SlaveTats' : 'RaceMenu'} · {pack.name}
+              </div>
+              <small>{pack.areas.map(a => AREA_LABEL[a]).join(' / ')}</small>
+            </div>
+            <span className="pack-count">{pack.itemCount} ›</span>
+          </button>
+        ))}
+      </div>
+      {current && <Details key={packId + page + area + source + scope + debouncedQuery}
+        title={current.sourceMod} subtitle={current.name} close={() => choose('')}>
       <div className="tat-grid">
         {items.map((item) => {
           const isActive = activeLayerIds.has(item.id)
@@ -188,11 +189,14 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
 
       {loading && <div className="muted-note">{t("正在加载纹身缩略图...")}</div>}
       {!loading && items.length === 0 && <div className="muted-note">{t("没有找到匹配的纹身")}</div>}
-      {!loading && items.length < totalMatched && (
-        <button type="button" className="btn" onClick={loadMore}>
-          {t("加载更多 (")}{items.length} / {totalMatched})
-        </button>
+      {!loading && totalMatched > 60 && (
+        <div className="detail-pages">
+          <button className="btn-xs secondary" disabled={!page} onClick={() => setPage(page - 1)}>{t("上一页")}</button>
+          {page + 1} / {Math.ceil(totalMatched / 60)}
+          <button className="btn-xs secondary" disabled={(page + 1) * 60 >= totalMatched} onClick={() => setPage(page + 1)}>{t("下一页")}</button>
+        </div>
       )}
+      </Details>}
     </>
   )
 }

@@ -130,6 +130,19 @@ public sealed class Mo2VfsService
     public string Mo2Root => _mo2Root;
     public string GameDataDir => _gameDataDir;
 
+    // MO stores highest priority first. Display in ascending left-pane order.
+    public Dictionary<string, int> GetDisplayOrder()
+    {
+        var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        lock (_lock)
+        {
+            for (int i = 0; i < _activeMods.Count; i++)
+                order[_activeMods[i].Name] = _activeMods.Count - i;
+            order["overwrite"] = _activeMods.Count + 1;
+        }
+        return order;
+    }
+
     public string ActiveProfile
     {
         get { lock (_lock) return _activeProfile; }

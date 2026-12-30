@@ -129,8 +129,9 @@ export interface ArmorPluginDetail {
   defaultSetFormKeys: string[]
 }
 
-export async function fetchArmorPlugins(filter: 'clothing' | 'all', query: string): Promise<ArmorPluginListResponse> {
+export async function fetchArmorPlugins(filter: 'clothing' | 'all', query: string, scope: string): Promise<ArmorPluginListResponse> {
   const params = new URLSearchParams({ filter })
+  params.set('scope', scope)
   if (query.trim()) params.set('q', query.trim())
   const res = await fetch(`/api/armors/plugins?${params.toString()}`)
   if (!res.ok) throw new Error(t(`HTTP ${res.status}: 获取服装列表失败`, `HTTP ${res.status}: Could not load outfits`))
@@ -205,10 +206,11 @@ export interface TattooItemListResponse {
   items: TattooItemInfo[]
 }
 
-export async function fetchTattooPacks(area: string, source: string, query: string): Promise<TattooPackListResponse> {
+export async function fetchTattooPacks(area: string, source: string, query: string, scope: string): Promise<TattooPackListResponse> {
   const params = new URLSearchParams()
   if (area && area !== 'all') params.set('area', area)
   if (source && source !== 'all') params.set('source', source)
+  params.set('scope', scope)
   if (query.trim()) params.set('q', query.trim())
   const res = await fetch(`/api/tattoos/packs?${params.toString()}`)
   if (!res.ok) throw new Error(t(`HTTP ${res.status}: 获取纹身包失败`, `HTTP ${res.status}: Could not load tattoo packs`))
@@ -222,6 +224,7 @@ export async function fetchTattooItems(
   query: string,
   page: number,
   pageSize = 60,
+  scope = 'all',
 ): Promise<TattooItemListResponse> {
   const params = new URLSearchParams({
     page: String(page),
@@ -230,6 +233,7 @@ export async function fetchTattooItems(
   if (packId) params.set('pack', packId)
   if (area && area !== 'all') params.set('area', area)
   if (source && source !== 'all') params.set('source', source)
+  params.set('scope', scope)
   if (query.trim()) params.set('q', query.trim())
   const res = await fetch(`/api/tattoos/items?${params.toString()}`)
   if (!res.ok) throw new Error(t(`HTTP ${res.status}: 获取纹身列表失败`, `HTTP ${res.status}: Could not load tattoos`))
