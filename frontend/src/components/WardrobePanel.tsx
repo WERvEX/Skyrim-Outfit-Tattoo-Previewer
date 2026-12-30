@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   fetchArmorPluginDetail,
@@ -146,16 +147,16 @@ export function WardrobePanel({
     <>
       <div className="section sticky-controls">
         <div className="section-title">
-          <span>衣柜索引</span>
+          <span>{t("衣柜索引")}</span>
           <span className="part-row-meta">
             {catalogStatus?.ready
-              ? `${catalogStatus.outfitPluginCount} 服装包 / ${catalogStatus.totalArmors} 件`
-              : '扫描中...'}
+              ? t(`${catalogStatus.outfitPluginCount} 服装包 / ${catalogStatus.totalArmors} 件`, `${catalogStatus.outfitPluginCount} packs / ${catalogStatus.totalArmors} items`)
+              : t("扫描中...")}
           </span>
         </div>
         <input
           type="text"
-          placeholder="搜索 Mod、ESP 或服装名称..."
+          placeholder={t("搜索 Mod、ESP 或服装名称...")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -166,19 +167,19 @@ export function WardrobePanel({
               className={`pill-btn${filter === 'clothing' ? ' active' : ''}`}
               onClick={() => setFilter('clothing')}
             >
-              服装 Mod
+              {t("服装 Mod")}
             </button>
             <button
               type="button"
               className={`pill-btn${filter === 'all' ? ' active' : ''}`}
               onClick={() => setFilter('all')}
             >
-              全部插件
+              {t("全部插件")}
             </button>
           </div>
           {hasExpanded && (
             <button type="button" className="btn-xs secondary" onClick={() => setExpanded({})}>
-              全部收起
+              {t("全部收起")}
             </button>
           )}
         </div>
@@ -186,7 +187,7 @@ export function WardrobePanel({
         {!loadingList && plugins.length > 0 && (
           <div className="pager-compact">
             <span className="pager-info">
-              第 {safePage}/{totalPages} 页 · {plugins.length} 个
+              {t("第")} {safePage}/{totalPages} {t("页 ·")} {plugins.length} {t("个")}
             </span>
             <div className="pager-btns">
               <button
@@ -209,11 +210,11 @@ export function WardrobePanel({
                 className="pager-size-select"
                 value={pageSize}
                 onChange={(e) => setPageSize(Number(e.target.value))}
-                title="每页显示数量"
+                title={t("每页显示数量")}
               >
                 {PAGE_SIZE_OPTIONS.map((sz) => (
                   <option key={sz} value={sz}>
-                    {sz}/页
+                    {sz}{t("/页")}
                   </option>
                 ))}
               </select>
@@ -231,7 +232,7 @@ export function WardrobePanel({
       <div ref={listTopRef} />
 
       {loadingList ? (
-        <div className="muted-note">正在读取整合包插件...</div>
+        <div className="muted-note">{t("正在读取整合包插件...")}</div>
       ) : (
         <div className="plugin-list">
           {pagedPlugins.map((pl) => {
@@ -248,10 +249,10 @@ export function WardrobePanel({
                         {isOpen ? '▾ ' : '▸ '}
                         {pl.modName}
                       </span>
-                      {wornCount > 0 && <span className="worn-count-badge">已穿 {wornCount}</span>}
+                      {wornCount > 0 && <span className="worn-count-badge">{t("已穿")} {wornCount}</span>}
                     </div>
                     <div className="plugin-esp" title={pl.pluginName}>
-                      {pl.pluginName} · {pl.groupCount} 款 / {pl.variantCount} 件
+                      {pl.pluginName} · {pl.groupCount} {t("款 /")} {pl.variantCount} {t("件")}
                     </div>
                   </div>
                   <div className="plugin-header-actions">
@@ -261,12 +262,12 @@ export function WardrobePanel({
                         className="btn-xs danger"
                         onClick={(e) => handleUnequipPluginClick(e, pl.pluginName)}
                       >
-                        脱本套
+                        {t("脱本套")}
                       </button>
                     )}
                     {pl.defaultSetFormKeys.length > 0 && (
                       <button type="button" className="btn-xs" onClick={(e) => handleFullSetClick(e, pl.pluginName)}>
-                        穿整套
+                        {t("穿整套")}
                       </button>
                     )}
                   </div>
@@ -275,7 +276,7 @@ export function WardrobePanel({
                 {isOpen && (
                   <div className="plugin-items">
                     {isLoadingD || !detail ? (
-                      <div className="muted-note">加载款式列表...</div>
+                      <div className="muted-note">{t("加载款式列表...")}</div>
                     ) : (
                       detail.groups.map((grp) => {
                         const wornVariant = grp.variants.find((v) => Boolean(equipped[v.formKey]))
@@ -287,14 +288,14 @@ export function WardrobePanel({
                                 {grp.baseName}
                               </span>
                               <div className="armor-actions">
-                                <span className="slot-tag">{grp.slotLabels[0] || '其他'}</span>
+                                <span className="slot-tag">{t(grp.slotLabels[0] || "其他")}</span>
                                 {wornVariant ? (
                                   <button
                                     type="button"
                                     className="btn-xs danger"
                                     onClick={() => onUnequip(wornVariant.formKey)}
                                   >
-                                    脱下
+                                    {t("脱下")}
                                   </button>
                                 ) : (
                                   <button
@@ -302,7 +303,7 @@ export function WardrobePanel({
                                     className="btn-xs"
                                     onClick={() => onEquipVariant(pl.pluginName, grp, activeVariant)}
                                   >
-                                    穿上
+                                    {t("穿上")}
                                   </button>
                                 )}
                               </div>
@@ -333,16 +334,16 @@ export function WardrobePanel({
             )
           })}
 
-          {plugins.length === 0 && <div className="muted-note">没有找到匹配的服装插件</div>}
+          {plugins.length === 0 && <div className="muted-note">{t("没有找到匹配的服装插件")}</div>}
 
           {plugins.length > 0 && (
             <div className="pager-bar">
               <div className="pager-info">
-                第 {safePage} / {totalPages} 页 · 共 {plugins.length} 个插件
+                {t("第")} {safePage} / {totalPages} {t("页 · 共")} {plugins.length} {t("个插件")}
               </div>
               <div className="pager-btns">
                 <button type="button" className="btn-xs secondary" disabled={safePage <= 1} onClick={() => goToPage(1)}>
-                  首页
+                  {t("首页")}
                 </button>
                 <button
                   type="button"
@@ -350,7 +351,7 @@ export function WardrobePanel({
                   disabled={safePage <= 1}
                   onClick={() => goToPage(safePage - 1)}
                 >
-                  上一页
+                  {t("上一页")}
                 </button>
                 <button
                   type="button"
@@ -358,7 +359,7 @@ export function WardrobePanel({
                   disabled={safePage >= totalPages}
                   onClick={() => goToPage(safePage + 1)}
                 >
-                  下一页
+                  {t("下一页")}
                 </button>
                 <button
                   type="button"
@@ -366,7 +367,7 @@ export function WardrobePanel({
                   disabled={safePage >= totalPages}
                   onClick={() => goToPage(totalPages)}
                 >
-                  末页
+                  {t("末页")}
                 </button>
               </div>
             </div>

@@ -1442,3 +1442,22 @@ input[type='range'] {
   .wizard-input-row { flex-wrap: wrap; }
   .wizard-input-row input { flex-basis: 100%; }
 }
+
+.language-btn {
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 4px 7px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.language-btn:hover { border-color: var(--accent); }
+.wizard-header .language-btn { margin-left: auto; }
+:lang(en) .wizard-grid-2::before { content: counter(step, decimal-leading-zero) "   Defaults"; }
+html[lang=en] .app-title { font-size: 13px; }
+html[lang=en] .right-quick-bar,
+html[lang=en] .app-title { flex-wrap: wrap; }
+html[lang=en] .right-quick-actions .btn { padding-inline: 5px; }

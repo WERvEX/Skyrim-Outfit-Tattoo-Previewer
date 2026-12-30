@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 export interface StatusResponse {
   needsSetup: boolean
   canBrowseFolder: boolean
@@ -132,13 +133,13 @@ export async function fetchArmorPlugins(filter: 'clothing' | 'all', query: strin
   const params = new URLSearchParams({ filter })
   if (query.trim()) params.set('q', query.trim())
   const res = await fetch(`/api/armors/plugins?${params.toString()}`)
-  if (!res.ok) throw new Error(`HTTP ${res.status}: 获取服装列表失败`)
+  if (!res.ok) throw new Error(t(`HTTP ${res.status}: 获取服装列表失败`, `HTTP ${res.status}: Could not load outfits`))
   return res.json()
 }
 
 export async function fetchArmorPluginDetail(pluginName: string): Promise<ArmorPluginDetail> {
   const res = await fetch(`/api/armors/plugin/${encodeURIComponent(pluginName)}`)
-  if (!res.ok) throw new Error(`HTTP ${res.status}: 获取插件详情失败 (${pluginName})`)
+  if (!res.ok) throw new Error(t(`HTTP ${res.status}: 获取插件详情失败 (${pluginName})`, `HTTP ${res.status}: Could not load plugin (${pluginName})`))
   return res.json()
 }
 
@@ -153,7 +154,7 @@ export async function fetchArmorMeshPacket(
   const res = await fetch(`/api/armor/${encodeURIComponent(formKey)}/mesh?${params.toString()}`, { signal })
   if (!res.ok) {
     const text = await res.text().catch(() => '')
-    throw new Error(`加载服装失败 (${res.status}): ${formKey} ${text.slice(0, 120)}`)
+    throw new Error(t(`加载服装失败 (${res.status}): ${formKey} ${text.slice(0, 120)}`, `Outfit load failed (${res.status}): ${formKey} ${text.slice(0, 120)}`))
   }
   return res.arrayBuffer()
 }
@@ -210,7 +211,7 @@ export async function fetchTattooPacks(area: string, source: string, query: stri
   if (source && source !== 'all') params.set('source', source)
   if (query.trim()) params.set('q', query.trim())
   const res = await fetch(`/api/tattoos/packs?${params.toString()}`)
-  if (!res.ok) throw new Error(`HTTP ${res.status}: 获取纹身包失败`)
+  if (!res.ok) throw new Error(t(`HTTP ${res.status}: 获取纹身包失败`, `HTTP ${res.status}: Could not load tattoo packs`))
   return res.json()
 }
 
@@ -231,7 +232,7 @@ export async function fetchTattooItems(
   if (source && source !== 'all') params.set('source', source)
   if (query.trim()) params.set('q', query.trim())
   const res = await fetch(`/api/tattoos/items?${params.toString()}`)
-  if (!res.ok) throw new Error(`HTTP ${res.status}: 获取纹身列表失败`)
+  if (!res.ok) throw new Error(t(`HTTP ${res.status}: 获取纹身列表失败`, `HTTP ${res.status}: Could not load tattoos`))
   return res.json()
 }
 
@@ -253,7 +254,7 @@ export function getTattooThumbUrl(texturePath: string, size = 192): string {
 
 export async function fetchStatus(): Promise<StatusResponse> {
   const res = await fetch('/api/status')
-  if (!res.ok) throw new Error(`HTTP ${res.status}: 获取状态失败`)
+  if (!res.ok) throw new Error(t(`HTTP ${res.status}: 获取状态失败`, `HTTP ${res.status}: Could not load status`))
   return res.json()
 }
 
@@ -263,7 +264,7 @@ export async function inspectConfig(mo2Root: string, gameDataDir?: string): Prom
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mo2Root, gameDataDir: gameDataDir || null }),
   })
-  if (!res.ok) throw new Error(`HTTP ${res.status}: 检测目录失败`)
+  if (!res.ok) throw new Error(t(`HTTP ${res.status}: 检测目录失败`, `HTTP ${res.status}: Could not inspect paths`))
   return res.json()
 }
 
@@ -285,7 +286,7 @@ export async function applyConfig(payload: ConfigApplyRequest): Promise<StatusRe
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
-    throw new Error(err.error || '保存配置失败')
+    throw new Error(t(err.error || "").trim() || t("保存配置失败"))
   }
   return res.json()
 }
@@ -298,25 +299,25 @@ export async function switchProfile(profile: string): Promise<void> {
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
-    throw new Error(err.error || '切换 Profile 失败')
+    throw new Error(t(err.error || "").trim() || t("切换 Profile 失败"))
   }
 }
 
 export async function fetchPresets(): Promise<PresetSummary[]> {
   const res = await fetch('/api/presets')
-  if (!res.ok) throw new Error(`HTTP ${res.status}: 获取预设失败`)
+  if (!res.ok) throw new Error(t(`HTTP ${res.status}: 获取预设失败`, `HTTP ${res.status}: Could not load presets`))
   return res.json()
 }
 
 export async function fetchBaseCharacter(): Promise<BaseCharacterResponse> {
   const res = await fetch('/api/character/base')
-  if (!res.ok) throw new Error(`HTTP ${res.status}: 获取素体列表失败`)
+  if (!res.ok) throw new Error(t(`HTTP ${res.status}: 获取素体列表失败`, `HTTP ${res.status}: Could not load body parts`))
   return res.json()
 }
 
 export async function fetchFacePresets(): Promise<FacePresetSummary[]> {
   const res = await fetch('/api/face-presets')
-  if (!res.ok) throw new Error(`HTTP ${res.status}: 获取捏脸预设失败`)
+  if (!res.ok) throw new Error(t(`HTTP ${res.status}: 获取捏脸预设失败`, `HTTP ${res.status}: Could not load faces`))
   return res.json()
 }
 
@@ -343,7 +344,7 @@ export async function fetchMeshPacket(
   const res = await fetch(`/api/mesh?${params.toString()}`, { signal })
   if (!res.ok) {
     const text = await res.text().catch(() => '')
-    throw new Error(`加载模型失败 (${res.status}): ${meshPath} ${text.slice(0, 120)}`)
+    throw new Error(t(`加载模型失败 (${res.status}): ${meshPath} ${text.slice(0, 120)}`, `Mesh load failed (${res.status}): ${meshPath} ${text.slice(0, 120)}`))
   }
   return res.arrayBuffer()
 }

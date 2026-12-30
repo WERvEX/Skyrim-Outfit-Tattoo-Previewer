@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
 import {
   type BackgroundTheme,
@@ -42,17 +43,17 @@ interface Viewport3DProps {
 }
 
 const LIGHT_MODES: { id: LightingMode; label: string }[] = [
-  { id: 'studio', label: '棚拍柔光' },
-  { id: 'daylight', label: '清透日照' },
-  { id: 'rim', label: '戏剧轮廓' },
-  { id: 'flat', label: '纯平检视' },
+  { id: 'studio', get label() { return t("棚拍柔光") } },
+  { id: 'daylight', get label() { return t("清透日照") } },
+  { id: 'rim', get label() { return t("戏剧轮廓") } },
+  { id: 'flat', get label() { return t("纯平检视") } },
 ]
 
 const BG_SWATCHES: { id: BackgroundTheme; label: string; color: string }[] = [
-  { id: 'dark', label: '深邃暗灰', color: '#1a1e26' },
-  { id: 'gray', label: '中性棚灰', color: '#454a54' },
-  { id: 'warm', label: '暖调炭灰', color: '#3b332e' },
-  { id: 'light', label: '浅灰影棚', color: '#cfd5df' },
+  { id: 'dark', get label() { return t("深邃暗灰") }, color: '#1a1e26' },
+  { id: 'gray', get label() { return t("中性棚灰") }, color: '#454a54' },
+  { id: 'warm', get label() { return t("暖调炭灰") }, color: '#3b332e' },
+  { id: 'light', get label() { return t("浅灰影棚") }, color: '#cfd5df' },
 ]
 
 export function Viewport3D({
@@ -118,7 +119,7 @@ export function Viewport3D({
       <button
         type="button"
         className="sidebar-toggle-fab"
-        title={sidebarCollapsed ? '展开左侧资源栏' : '收起左侧资源栏'}
+        title={sidebarCollapsed ? t("展开左侧资源栏") : t("收起左侧资源栏")}
         onClick={onToggleSidebar}
       >
         {sidebarCollapsed ? '▶' : '◀'}
@@ -126,7 +127,7 @@ export function Viewport3D({
       <button
         type="button"
         className="sidebar-toggle-fab-right"
-        title={rightPanelCollapsed ? '展开右侧控制面板' : '收起右侧控制面板'}
+        title={rightPanelCollapsed ? t("展开右侧控制面板") : t("收起右侧控制面板")}
         onClick={onToggleRightPanel}
       >
         {rightPanelCollapsed ? '◀' : '▶'}
@@ -136,14 +137,14 @@ export function Viewport3D({
       <div className="hud-top-left">
         <div className="hud-chip">
           <span>{summaryLabel}</span>
-          {activeHhOffset > 0 && <span className="hh-tag">高跟 +{activeHhOffset.toFixed(1)}</span>}
+          {activeHhOffset > 0 && <span className="hh-tag">{t("高跟 +")}{activeHhOffset.toFixed(1)}</span>}
           {equippedCount > 0 && (
             <>
               <span className="hud-sep">·</span>
-              <span>已穿 {equippedCount} 件</span>
+              <span>{t("已穿")} {equippedCount} {t("件")}</span>
               {rightPanelCollapsed && (
                 <button type="button" className="hud-mini-action" onClick={onClearAllArmor}>
-                  脱光
+                  {t("脱光")}
                 </button>
               )}
             </>
@@ -151,10 +152,10 @@ export function Viewport3D({
           {tattooCount > 0 && (
             <>
               <span className="hud-sep">·</span>
-              <span>纹身 {tattooCount} 层</span>
+              <span>{t("纹身")} {tattooCount} {t("层")}</span>
               {rightPanelCollapsed && (
                 <button type="button" className="hud-mini-action" onClick={onClearAllTattoos}>
-                  清纹身
+                  {t("清纹身")}
                 </button>
               )}
             </>
@@ -173,7 +174,7 @@ export function Viewport3D({
         {lightOpen && (
           <div className="hud-popover">
             <div className="popover-header">
-              <span>光照与环境反射</span>
+              <span>{t("光照与环境反射")}</span>
               <button type="button" className="icon-x" onClick={() => setLightOpen(false)}>
                 ×
               </button>
@@ -192,7 +193,7 @@ export function Viewport3D({
             </div>
 
             <div className="field-label">
-              <span>光源角度</span>
+              <span>{t("光源角度")}</span>
               <span className="field-value">{Math.round(lightAzimuth)}°</span>
             </div>
             <input
@@ -205,7 +206,7 @@ export function Viewport3D({
             />
 
             <div className="field-label">
-              <span>画面曝光</span>
+              <span>{t("画面曝光")}</span>
               <span className="field-value">{exposure.toFixed(2)}</span>
             </div>
             <input
@@ -218,7 +219,7 @@ export function Viewport3D({
             />
 
             <div className="field-label">
-              <span>环境反射 (IBL)</span>
+              <span>{t("环境反射 (IBL)")}</span>
               <span className="field-value">{envIntensity.toFixed(2)}</span>
             </div>
             <input
@@ -231,7 +232,7 @@ export function Viewport3D({
             />
 
             <div className="field-label">
-              <span>背景主题</span>
+              <span>{t("背景主题")}</span>
             </div>
             <div className="swatch-row">
               {BG_SWATCHES.map((s) => (
@@ -247,16 +248,16 @@ export function Viewport3D({
             </div>
 
             <div className="popover-toggles">
-              <label className="toggle-line" title="增强衣物接触处的阴影，线框模式下暂停">
-                <span>环境光遮蔽</span>
+              <label className="toggle-line" title={t("增强衣物接触处的阴影，线框模式下暂停")}>
+                <span>{t("环境光遮蔽")}</span>
                 <input type="checkbox" checked={ao} onChange={(e) => setAo(e.target.checked)} />
               </label>
-              <label className="toggle-line" title="为发光材质和高亮区域添加柔光，线框模式下暂停">
-                <span>辉光</span>
+              <label className="toggle-line" title={t("为发光材质和高亮区域添加柔光，线框模式下暂停")}>
+                <span>{t("辉光")}</span>
                 <input type="checkbox" checked={bloom} onChange={(e) => setBloom(e.target.checked)} />
               </label>
               <label className="toggle-line">
-                <span>地面阴影</span>
+                <span>{t("地面阴影")}</span>
                 <input
                   type="checkbox"
                   checked={shadowsEnabled}
@@ -264,7 +265,7 @@ export function Viewport3D({
                 />
               </label>
               <label className="toggle-line">
-                <span>地面网格</span>
+                <span>{t("地面网格")}</span>
                 <input
                   type="checkbox"
                   checked={gridVisible}
@@ -277,16 +278,16 @@ export function Viewport3D({
 
         <div className="hud-dock">
           <button type="button" className="dock-btn" onClick={() => onCameraPreset('full')}>
-            全身
+            {t("全身")}
           </button>
           <button type="button" className="dock-btn" onClick={() => onCameraPreset('upper')}>
-            半身
+            {t("半身")}
           </button>
           <button type="button" className="dock-btn" onClick={() => onCameraPreset('head')}>
-            特写
+            {t("特写")}
           </button>
           <button type="button" className="dock-btn" onClick={() => onCameraPreset('back')}>
-            背面
+            {t("背面")}
           </button>
           <span className="dock-divider" />
           <button
@@ -294,14 +295,14 @@ export function Viewport3D({
             className={`dock-btn${autoRotate ? ' active' : ''}`}
             onClick={() => onAutoRotateChange(!autoRotate)}
           >
-            旋转
+            {t("旋转")}
           </button>
           <button
             type="button"
             className={`dock-btn${wireframe ? ' active' : ''}`}
             onClick={() => onWireframeChange(!wireframe)}
           >
-            线框
+            {t("线框")}
           </button>
           <span className="dock-divider" />
           <button
@@ -309,12 +310,12 @@ export function Viewport3D({
             className={`dock-btn${lightOpen ? ' active' : ''}`}
             onClick={() => setLightOpen((v) => !v)}
           >
-            灯光与环境 {lightOpen ? '▴' : '▾'}
+            {t("灯光与环境")} {lightOpen ? '▴' : '▾'}
           </button>
         </div>
       </div>
 
-      <div className="viewport-hint">左键旋转 · 右键平移 · 滚轮缩放</div>
+      <div className="viewport-hint">{t("左键旋转 · 右键平移 · 滚轮缩放")}</div>
     </div>
   )
 }

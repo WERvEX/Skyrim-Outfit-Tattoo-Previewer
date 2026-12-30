@@ -31,6 +31,8 @@
 - 使用 Mod Organizer 2 (MO2) 管理的 Skyrim SE/AE 整合包（使用 CBBE 3BA 素体并推荐在 BodySlide 中勾选 Build Morphs 生成 `.tri`）
 
 ### 快速开始
+首次启动跟随系统语言，中文以外默认使用英文。可在设置向导或左上角切换中英文，当前装配会保留。
+
 
 1. 前往 [Releases](https://github.com/WERvEX/Skyrim-Outfit-Tattoo-Previewer/releases) 下载最新压缩包并解压到任意本地目录（或按下方步骤从源码构建）。
 2. 双击运行 **`SkyrimPreview.exe`**。

@@ -1,3 +1,4 @@
+import { t, toggleLanguage } from '../i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   applyConfig,
@@ -105,7 +106,7 @@ export function SetupWizardModal({
   if (!open) return null
 
   const handleBrowseMo2 = async () => {
-    const res = await browseFolder('选择 Mod Organizer 2 (MO2) 根目录', mo2Root)
+    const res = await browseFolder(t("选择 Mod Organizer 2 (MO2) 根目录"), mo2Root)
     if (res.path) {
       setMo2Root(res.path)
       setGameDataDir('')
@@ -114,7 +115,7 @@ export function SetupWizardModal({
   }
 
   const handleBrowseData = async () => {
-    const res = await browseFolder('选择上古卷轴 5 游戏 Data 目录（含 Skyrim.esm）', gameDataDir || mo2Root)
+    const res = await browseFolder(t("选择上古卷轴 5 游戏 Data 目录（含 Skyrim.esm）"), gameDataDir || mo2Root)
     if (res.path) {
       setGameDataDir(res.path)
       await runInspect(mo2Root, res.path)
@@ -143,31 +144,34 @@ export function SetupWizardModal({
 
   return (
     <div className="wizard-backdrop">
-      <div className="wizard-modal" role="dialog" aria-modal="true" aria-label="初始化路径向导">
+      <div className="wizard-modal" role="dialog" aria-modal="true" aria-label={t("初始化路径向导")}>
         <div className="wizard-header">
           <div>
-            <div className="wizard-title">{required ? '初始化路径向导' : '路径与默认预设'}</div>
-            <div className="wizard-subtitle">选择 MO2 实例后，程序会自动查找游戏目录和当前配置。</div>
+            <div className="wizard-title">{required ? t("初始化路径向导") : t("路径与默认预设")}</div>
+            <div className="wizard-subtitle">{t("选择 MO2 实例后，程序会自动查找游戏目录和当前配置。")}</div>
           </div>
-          <span className="badge-ro">只读安全模式</span>
+          <button type="button" className="language-btn" onClick={toggleLanguage}>
+            {t('English', '中文')}
+          </button>
+          <span className="badge-ro">{t("只读安全模式")}</span>
         </div>
 
         <fieldset disabled={saving} className="wizard-body">
           <div className="wizard-field">
             <label className="field-label" htmlFor="setup-mo2">
-              <span>MO2 实例目录</span>
+              <span>{t("MO2 实例目录")}</span>
             </label>
-            <small>选择包含 mods 和 profiles 的上级目录。</small>
+            <small>{t("选择包含 mods 和 profiles 的上级目录。")}</small>
             <div className="wizard-input-row">
               <input id="setup-mo2"
                 type="text"
-                placeholder="例如 D:\Modding\MO2"
+                placeholder={t("例如 D:\\Modding\\MO2")}
                 value={mo2Root}
                 onChange={(e) => editPaths(e.target.value, '')}
               />
               {canBrowseFolder && (
                 <button type="button" className="btn" onClick={handleBrowseMo2}>
-                  浏览...
+                  {t("浏览...")}
                 </button>
               )}
               <button
@@ -176,26 +180,26 @@ export function SetupWizardModal({
                 disabled={inspecting || !mo2Root.trim()}
                 onClick={() => void runInspect(mo2Root, gameDataDir)}
               >
-                {inspecting ? '检测中...' : '检测路径'}
+                {inspecting ? t("检测中...") : t("检测路径")}
               </button>
             </div>
           </div>
 
           <div className="wizard-field">
             <label className="field-label" htmlFor="setup-data">
-              <span>游戏 Data 目录</span>
+              <span>{t("游戏 Data 目录")}</span>
             </label>
-            <small>自动识别有误时，请指定包含 Skyrim.esm 的 Data 文件夹。</small>
+            <small>{t("自动识别有误时，请指定包含 Skyrim.esm 的 Data 文件夹。")}</small>
             <div className="wizard-input-row">
               <input id="setup-data"
                 type="text"
-                placeholder="例如 D:\...\Skyrim Special Edition\Data"
+                placeholder={t("例如 D:\\...\\Skyrim Special Edition\\Data")}
                 value={gameDataDir}
                 onChange={(e) => editPaths(mo2Root, e.target.value)}
               />
               {canBrowseFolder && (
                 <button type="button" className="btn" onClick={handleBrowseData}>
-                  浏览...
+                  {t("浏览...")}
                 </button>
               )}
             </div>
@@ -203,7 +207,12 @@ export function SetupWizardModal({
 
           {inspect && (
             <div role="status" className={`wizard-status-box ${inspect.mo2RootValid && inspect.gameDataValid ? 'wizard-status-ok' : 'wizard-status-warn'}`}>
-              <div className="wizard-status-msg">{inspect.message}</div>
+              <div className="wizard-status-msg">{t(inspect.message,
+                !inspect.hasProfilesDir ? 'Select the MO2 instance containing the profiles folder.'
+                  : !inspect.profiles.length ? 'Create at least one MO2 profile.'
+                  : !inspect.mo2RootValid ? 'Check your MO2 instance folder.'
+                  : !inspect.gameDataValid ? 'Select the game Data folder containing Skyrim.esm.'
+                  : 'Paths verified. Choose your defaults below.')}</div>
               <div className="wizard-checks">
                 <span className={inspect.hasModOrganizerIni ? 'chk-ok' : 'chk-muted'}>
                   {inspect.hasModOrganizerIni ? '✓' : '·'} ModOrganizer.ini
@@ -224,7 +233,7 @@ export function SetupWizardModal({
           <div className="wizard-grid-2">
             <div className="wizard-field">
               <label className="field-label" htmlFor="setup-profile">
-                <span>默认 MO2 配置 (Profile)</span>
+                <span>{t("默认 MO2 配置 (Profile)")}</span>
               </label>
               <select id="setup-profile"
                 value={profile}
@@ -235,22 +244,22 @@ export function SetupWizardModal({
                   inspect.profiles.map((p) => (
                     <option key={p} value={p}>
                       {p}
-                      {p === inspect.detectedProfile ? ' (当前)' : ''}
+                      {p === inspect.detectedProfile ? t(" (当前)") : ''}
                     </option>
                   ))
                 ) : (
-                  <option value="">请先选择有效 MO2 目录</option>
+                  <option value="">{t("请先选择有效 MO2 目录")}</option>
                 )}
               </select>
             </div>
 
             <div className="wizard-field">
               <label className="field-label" htmlFor="setup-preset">
-                <span>默认 BodySlide 预设名（可选）</span>
+                <span>{t("默认 BodySlide 预设名（可选）")}</span>
               </label>
               <input id="setup-preset"
                 type="text"
-                placeholder="留空使用首个预设"
+                placeholder={t("留空使用首个预设")}
                 value={defaultPreset}
                 onChange={(e) => setDefaultPreset(e.target.value)}
               />
@@ -258,7 +267,7 @@ export function SetupWizardModal({
           </div>
 
           <div className="wizard-note">
-            配置和贴图缓存保存在本地。之后可在右栏「设置」中更改路径。
+            {t("配置和贴图缓存保存在本地。之后可在右栏「设置」中更改路径。")}
           </div>
 
           {error && (
@@ -271,11 +280,11 @@ export function SetupWizardModal({
         <div className="wizard-footer">
           {!required && (
             <button type="button" className="btn" disabled={saving} onClick={onClose}>
-              取消
+              {t("取消")}
             </button>
           )}
           <button type="button" className="btn wizard-submit" disabled={!canSave} onClick={handleSave}>
-            {saving ? '保存并加载中...' : '保存配置并进入预览'}
+            {saving ? t("保存并加载中...") : t("保存配置并进入预览")}
           </button>
         </div>
       </div>

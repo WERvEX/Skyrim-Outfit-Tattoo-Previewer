@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { qualities, type Quality } from '../scene/Quality'
 import { useEffect, useState } from 'react'
 import type {
@@ -12,22 +13,22 @@ import type { SkyrimViewer, PartLoadStats, TattooLayer } from '../scene/SkyrimVi
 import type { EquippedArmorItem } from './WardrobePanel'
 
 const AREA_LABEL: Record<TattooArea, string> = {
-  body: '身体',
-  face: '脸部',
-  hands: '手部',
-  feet: '脚部',
+  get body() { return t("身体") },
+  get face() { return t("脸部") },
+  get hands() { return t("手部") },
+  get feet() { return t("脚部") },
 }
 
 const TAT_SWATCHES = ['#ffffff', '#141418', '#b82535', '#d95f8e', '#7e4dc4', '#c9a23f', '#38a3b8']
 
 const HAIR_SWATCHES = [
-  { label: '原色', hex: '#ffffff' },
-  { label: '黑', hex: '#28252b' },
-  { label: '深棕', hex: '#4f3829' },
-  { label: '亚麻', hex: '#a98560' },
-  { label: '金', hex: '#d7b87d' },
-  { label: '银白', hex: '#d8dce6' },
-  { label: '绯红', hex: '#8e2d39' },
+  { get label() { return t("原色") }, hex: '#ffffff' },
+  { get label() { return t("黑") }, hex: '#28252b' },
+  { get label() { return t("深棕") }, hex: '#4f3829' },
+  { get label() { return t("亚麻") }, hex: '#a98560' },
+  { get label() { return t("金") }, hex: '#d7b87d' },
+  { get label() { return t("银白") }, hex: '#d8dce6' },
+  { get label() { return t("绯红") }, hex: '#8e2d39' },
 ]
 
 interface RightInspectorPanelProps {
@@ -160,7 +161,7 @@ export function RightInspectorPanel({
       {/* Always-visible quick clear strip */}
       <div className="right-quick-bar">
         <span className="right-quick-counts">
-          {equippedList.length} 衣 · {tattooLayers.length} 纹
+          {equippedList.length} {t("衣 ·")} {tattooLayers.length} {t("纹")}
         </span>
         <div className="right-quick-actions">
           <button
@@ -169,7 +170,7 @@ export function RightInspectorPanel({
             disabled={equippedList.length === 0}
             onClick={onClearAllArmor}
           >
-            清空服装
+            {t("清空服装")}
           </button>
           <button
             type="button"
@@ -177,7 +178,7 @@ export function RightInspectorPanel({
             disabled={tattooLayers.length === 0}
             onClick={onClearAllTattoos}
           >
-            清空纹身
+            {t("清空纹身")}
           </button>
         </div>
       </div>
@@ -188,21 +189,21 @@ export function RightInspectorPanel({
           className={`tab-btn${rightTab === 'loadout' ? ' active' : ''}`}
           onClick={() => setRightTab('loadout')}
         >
-          当前装配
+          {t("当前装配")}
         </button>
         <button
           type="button"
           className={`tab-btn${rightTab === 'appearance' ? ' active' : ''}`}
           onClick={() => setRightTab('appearance')}
         >
-          身形外观
+          {t("身形外观")}
         </button>
         <button
           type="button"
           className={`tab-btn${rightTab === 'settings' ? ' active' : ''}`}
           onClick={() => setRightTab('settings')}
         >
-          设置
+          {t("设置")}
         </button>
       </div>
 
@@ -212,23 +213,23 @@ export function RightInspectorPanel({
             {/* Section 1: Equipped Outfit */}
             <div className="section inspector-section">
               <div className="section-title">
-                <span>当前穿戴服装 ({equippedList.length})</span>
+                <span>{t("当前穿戴服装 (")}{equippedList.length})</span>
                 <button
                   type="button"
                   className="btn-xs danger"
                   disabled={equippedList.length === 0}
                   onClick={onClearAllArmor}
                 >
-                  一键清空
+                  {t("一键清空")}
                 </button>
               </div>
               <div className="toggle-line">
-                <span>槽位互斥 (BOD2)</span>
+                <span>{t("槽位互斥 (BOD2)")}</span>
                 <input type="checkbox" checked={slotMutex} onChange={(e) => onSlotMutexChange(e.target.checked)} />
               </div>
               <div className="toggle-line">
                 <span>
-                  高跟抬升 (HH/SDTA)
+                  {t("高跟抬升 (HH/SDTA)")}
                   {activeHhOffset > 0 && hhLiftEnabled && (
                     <span className="hh-tag" style={{ marginLeft: 5 }}>
                       +{activeHhOffset.toFixed(1)}
@@ -240,7 +241,7 @@ export function RightInspectorPanel({
 
               {equippedList.length === 0 ? (
                 <div className="muted-note" style={{ padding: '6px 0 2px' }}>
-                  尚未穿戴服装，请在左侧衣柜点击“穿整套”或单件穿上
+                  {t("尚未穿戴服装，请在左侧衣柜点击“穿整套”或单件穿上")}
                 </div>
               ) : (
                 <div className="equipped-card-list">
@@ -248,18 +249,18 @@ export function RightInspectorPanel({
                     <div key={item.formKey} className="equipped-item-card">
                       <div className="equipped-item-meta">
                         <div className="equipped-item-top">
-                          <span className="slot-tag">{item.slotLabels[0] || '其他'}</span>
+                          <span className="slot-tag">{t(item.slotLabels[0] || "其他")}</span>
                           <span className="equipped-chip-name" title={item.name}>
                             {item.name}
                           </span>
                         </div>
                         <div className="plugin-esp" title={item.pluginName}>
                           {item.pluginName}
-                          {item.hhOffset > 0 ? ` · 高跟 +${item.hhOffset.toFixed(1)}` : ''}
+                          {item.hhOffset > 0 ? t(` · 高跟 +${item.hhOffset.toFixed(1)}`, ` · Heel +${item.hhOffset.toFixed(1)}`) : ''}
                         </div>
                       </div>
                       <button type="button" className="btn-xs danger" onClick={() => onUnequip(item.formKey)}>
-                        脱下
+                        {t("脱下")}
                       </button>
                     </div>
                   ))}
@@ -270,19 +271,19 @@ export function RightInspectorPanel({
             {/* Section 2: Tattoo Layers */}
             <div className="section inspector-section">
               <div className="section-title">
-                <span>当前叠加纹身 ({tattooLayers.length})</span>
+                <span>{t("当前叠加纹身 (")}{tattooLayers.length})</span>
                 <button
                   type="button"
                   className="btn-xs danger"
                   disabled={tattooLayers.length === 0}
                   onClick={onClearAllTattoos}
                 >
-                  清空
+                  {t("清空")}
                 </button>
               </div>
               {tattooLayers.length === 0 ? (
                 <div className="muted-note" style={{ padding: '6px 0 2px' }}>
-                  尚未叠加纹身，切换左侧“纹身图鉴”点击缩略图即可叠加
+                  {t("尚未叠加纹身，切换左侧“纹身图鉴”点击缩略图即可叠加")}
                 </div>
               ) : (
                 <div className="tat-layer-list">
@@ -304,7 +305,7 @@ export function RightInspectorPanel({
                           <button
                             type="button"
                             className="icon-x"
-                            title="上移图层"
+                            title={t("上移图层")}
                             disabled={idx === 0}
                             onClick={() => onMoveTattooLayer(layer.uid, -1)}
                           >
@@ -313,7 +314,7 @@ export function RightInspectorPanel({
                           <button
                             type="button"
                             className="icon-x"
-                            title="下移图层"
+                            title={t("下移图层")}
                             disabled={idx === tattooLayers.length - 1}
                             onClick={() => onMoveTattooLayer(layer.uid, 1)}
                           >
@@ -322,7 +323,7 @@ export function RightInspectorPanel({
                           <button
                             type="button"
                             className="icon-x"
-                            title="移除"
+                            title={t("移除")}
                             onClick={() => onRemoveTattooLayer(layer.uid)}
                           >
                             ×
@@ -335,7 +336,7 @@ export function RightInspectorPanel({
                           type="color"
                           className="tat-color-input"
                           value={layer.color}
-                          title="自定义颜色"
+                          title={t("自定义颜色")}
                           onChange={(e) => onUpdateTattooLayer(layer.uid, { color: e.target.value })}
                         />
                         {TAT_SWATCHES.map((hex) => (
@@ -344,26 +345,26 @@ export function RightInspectorPanel({
                             type="button"
                             className={`tat-swatch-mini${layer.color.toLowerCase() === hex ? ' active' : ''}`}
                             style={{ background: hex }}
-                            title={hex === '#ffffff' ? '原色' : hex}
+                            title={hex === '#ffffff' ? t("原色") : hex}
                             onClick={() => onUpdateTattooLayer(layer.uid, { color: hex })}
                           />
                         ))}
                         <button
                           type="button"
                           className={`btn-xs${layer.tintMode === 'solid' ? '' : ' secondary'}`}
-                          title="纯色可给纯黑纹身改色；叠色保留原有花纹明暗"
+                          title={t("纯色可给纯黑纹身改色；叠色保留原有花纹明暗")}
                           onClick={() =>
                             onUpdateTattooLayer(layer.uid, {
                               tintMode: layer.tintMode === 'multiply' ? 'solid' : 'multiply',
                             })
                           }
                         >
-                          {layer.tintMode === 'solid' ? '纯色' : '叠色'}
+                          {layer.tintMode === 'solid' ? t("纯色") : t("叠色")}
                         </button>
                       </div>
 
                       <div className="field-label">
-                        <span>透明度</span>
+                        <span>{t("透明度")}</span>
                         <span className="field-value">{Math.round(layer.opacity * 100)}%</span>
                       </div>
                       <input
@@ -385,14 +386,14 @@ export function RightInspectorPanel({
             {/* Face preset & hair */}
             <div className="section inspector-section">
               <div className="section-title">
-                <span>捏脸与发型</span>
-                <span className="part-row-meta">{facePresets.length} 个预设</span>
+                <span>{t("捏脸与发型")}</span>
+                <span className="part-row-meta">{facePresets.length} {t("个预设")}</span>
               </div>
               <select value={selectedFaceId} onChange={(e) => onSelectFaceId(e.target.value)}>
-                <option value="">(默认素体头模)</option>
+                <option value="">{t("(默认素体头模)")}</option>
                 {facePresets.map((f) => (
                   <option key={f.id} value={f.id}>
-                    {f.name} ({f.sourceMod}){f.tintMaskPath ? ' ·含妆容' : ''}
+                    {f.name} ({f.sourceMod}){f.tintMaskPath ? t(" ·含妆容") : ''}
                   </option>
                 ))}
               </select>
@@ -400,7 +401,7 @@ export function RightInspectorPanel({
               {activeFacePreset && (
                 <div className="inspector-subtoggles">
                   <label className="toggle-line">
-                    <span>显示预设自带发型</span>
+                    <span>{t("显示预设自带发型")}</span>
                     <input
                       type="checkbox"
                       checked={showPresetHair}
@@ -409,7 +410,7 @@ export function RightInspectorPanel({
                     />
                   </label>
                   <label className="toggle-line">
-                    <span>使用自定义发型覆盖</span>
+                    <span>{t("使用自定义发型覆盖")}</span>
                     <input
                       type="checkbox"
                       checked={overrideHair}
@@ -417,7 +418,7 @@ export function RightInspectorPanel({
                     />
                   </label>
                   <label className="toggle-line">
-                    <span>应用捏脸妆容 (TintMask)</span>
+                    <span>{t("应用捏脸妆容 (TintMask)")}</span>
                     <input
                       type="checkbox"
                       checked={applyFaceTintMask}
@@ -430,7 +431,7 @@ export function RightInspectorPanel({
                       className="btn"
                       onClick={() => onWeightChange(Math.round(activeFacePreset.jslotWeight!))}
                     >
-                      同步捏脸体重 ({Math.round(activeFacePreset.jslotWeight)})
+                      {t("同步捏脸体重 (")}{Math.round(activeFacePreset.jslotWeight)})
                     </button>
                   )}
                 </div>
@@ -441,8 +442,8 @@ export function RightInspectorPanel({
                   {(!activeFacePreset || overrideHair) && (
                     <>
                       <div className="field-label">
-                        <span>自定义发型</span>
-                        <span className="part-row-meta">{hairOptions.length} 款</span>
+                        <span>{t("自定义发型")}</span>
+                        <span className="part-row-meta">{hairOptions.length} {t("款")}</span>
                       </div>
                       <select value={selectedHairPath} onChange={(e) => onSelectHairPath(e.target.value)}>
                         {hairOptions.map((h) => (
@@ -454,7 +455,7 @@ export function RightInspectorPanel({
                     </>
                   )}
                   <div className="field-label">
-                    <span>发色染色</span>
+                    <span>{t("发色染色")}</span>
                   </div>
                   <div className="swatch-row">
                     {HAIR_SWATCHES.map((sw) => (
@@ -475,21 +476,21 @@ export function RightInspectorPanel({
             {/* BodySlide & skin brightness */}
             <div className="section inspector-section">
               <div className="section-title">
-                <span>BodySlide 身形与肤色</span>
-                <span className="part-row-meta">{presets.length} 套</span>
+                <span>{t("BodySlide 身形与肤色")}</span>
+                <span className="part-row-meta">{presets.length} {t("套")}</span>
               </div>
               <select value={selectedPreset} onChange={(e) => onSelectPreset(e.target.value)}>
-                <option value="">(零滑块 / Zeroed Sliders)</option>
+                <option value="">{t("(零滑块 / Zeroed Sliders)")}</option>
                 {presets.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
-                    {p.isDefault ? ' ★默认' : ''} ({p.sliderCount})
+                    {p.isDefault ? t(" ★默认") : ''} ({p.sliderCount})
                   </option>
                 ))}
               </select>
 
               <div className="field-label">
-                <span>体重 Weight</span>
+                <span>{t("体重 Weight")}</span>
                 <span className="field-value">{weight}</span>
               </div>
               <input
@@ -502,7 +503,7 @@ export function RightInspectorPanel({
               />
 
               <div className="field-label">
-                <span>面部肤色提亮</span>
+                <span>{t("面部肤色提亮")}</span>
                 <span className="field-value" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                   <span>{Math.round(faceSkinBrightness * 100)}%</span>
                   {Math.abs(faceSkinBrightness - 1.12) > 0.01 && (
@@ -512,7 +513,7 @@ export function RightInspectorPanel({
                       style={{ padding: '1px 5px', fontSize: 10 }}
                       onClick={() => onFaceSkinBrightnessChange(1.12)}
                     >
-                      重置
+                      {t("重置")}
                     </button>
                   )}
                 </span>
@@ -527,7 +528,7 @@ export function RightInspectorPanel({
               />
 
               <div className="field-label">
-                <span>身体肤色提亮</span>
+                <span>{t("身体肤色提亮")}</span>
                 <span className="field-value" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                   <span>{Math.round(bodySkinBrightness * 100)}%</span>
                   {Math.abs(bodySkinBrightness - 1.0) > 0.01 && (
@@ -537,7 +538,7 @@ export function RightInspectorPanel({
                       style={{ padding: '1px 5px', fontSize: 10 }}
                       onClick={() => onBodySkinBrightnessChange(1.0)}
                     >
-                      重置
+                      {t("重置")}
                     </button>
                   )}
                 </span>
@@ -554,7 +555,7 @@ export function RightInspectorPanel({
 
             {/* Base part visibility */}
             <div className="section inspector-section">
-              <div className="section-title">素体部件显示</div>
+              <div className="section-title">{t("素体部件显示")}</div>
               <div className="part-list">
                 {visibleBaseParts.map((p) => {
                   const st = partStats[p.id]
@@ -568,20 +569,20 @@ export function RightInspectorPanel({
                           onChange={() => onTogglePart(p.id)}
                         />
                         <span>
-                          {p.label}
-                          {covered ? ' (已穿衣)' : ''}
+                          {t(p.label)}
+                          {covered ? t(" (已穿衣)") : ''}
                         </span>
                       </span>
-                      <span className="part-row-meta">{st ? `${(st.triangles / 1000).toFixed(1)}k 面` : '—'}</span>
+                      <span className="part-row-meta">{st ? t(`${(st.triangles / 1000).toFixed(1)}k 面`, `${(st.triangles / 1000).toFixed(1)}k tris`) : '—'}</span>
                     </label>
                   )
                 })}
                 {activeFacePreset && partStats.facePreset && (
                   <div className="part-row" style={{ cursor: 'default' }}>
                     <span className="part-row-left">
-                      <span>捏脸头模 ({activeFacePreset.name})</span>
+                      <span>{t("捏脸头模 (")}{activeFacePreset.name})</span>
                     </span>
-                    <span className="part-row-meta">{`${(partStats.facePreset.triangles / 1000).toFixed(1)}k 面`}</span>
+                    <span className="part-row-meta">{t(`${(partStats.facePreset.triangles / 1000).toFixed(1)}k 面`, `${(partStats.facePreset.triangles / 1000).toFixed(1)}k tris`)}</span>
                   </div>
                 )}
               </div>
@@ -593,7 +594,7 @@ export function RightInspectorPanel({
             {/* MO2 profile */}
             <div className="section inspector-section">
               <div className="section-title">
-                <span>MO2 配置 (Profile)</span>
+                <span>{t("MO2 配置 (Profile)")}</span>
               </div>
               <select
                 value={status?.activeProfile || ''}
@@ -607,44 +608,44 @@ export function RightInspectorPanel({
                 ))}
               </select>
               <button type="button" className="btn" disabled={switchingProfile} onClick={onOpenSetup}>
-                配置路径与默认预设
+                {t("配置路径与默认预设")}
               </button>
             </div>
 
             <section className="section inspector-section">
-              <label className="section-title" htmlFor="render-quality">渲染画质</label>
+              <label className="section-title" htmlFor="render-quality">{t("渲染画质")}</label>
               <select id="render-quality" value={quality}
                 onChange={(e) => onQualityChange(e.target.value as Quality)}>
                 {Object.entries(qualities).map(([key, q]) => (
-                  <option key={key} value={key}>{q.label} · 贴图 {q.diffuse} / 阴影 {q.shadow}</option>
+                  <option key={key} value={key}>{q.label} {t("· 贴图")} {q.diffuse} {t("/ 阴影")} {q.shadow}</option>
                 ))}
               </select>
               <span className="diag-k" style={{ fontSize: 11 }}>
-                法线 {qualities[quality].normal} · 像素比上限 {qualities[quality].pixelRatio}× · 切换后重载模型
+                {t("法线")} {qualities[quality].normal} {t("· 像素比上限")} {qualities[quality].pixelRatio}{t("× · 切换后重载模型")}
               </span>
             </section>
             {/* Diagnostics (collapsible) */}
             <details className="section inspector-section diag-details" onToggle={(e) => setShowStats(e.currentTarget.open)}>
-              <summary className="diag-summary">诊断信息</summary>
+              <summary className="diag-summary">{t("诊断信息")}</summary>
               <div className="diag-grid" style={{ marginTop: 8 }}>
                 {showStats && viewer && <RenderStats viewer={viewer} />}
-                <span className="diag-k">总顶点数</span>
+                <span className="diag-k">{t("总顶点数")}</span>
                 <span className="diag-v">{totals.vertices.toLocaleString()}</span>
-                <span className="diag-k">总三角面</span>
+                <span className="diag-k">{t("总三角面")}</span>
                 <span className="diag-v">{totals.triangles.toLocaleString()}</span>
-                <span className="diag-k">生效 .tri 形变</span>
+                <span className="diag-k">{t("生效 .tri 形变")}</span>
                 <span className="diag-v">{totals.morphs}</span>
-                <span className="diag-k">Y 范围 (缩放后)</span>
+                <span className="diag-k">{t("Y 范围 (缩放后)")}</span>
                 <span className="diag-v">{totals.heightText}</span>
-                <span className="diag-k">加载耗时</span>
+                <span className="diag-k">{t("加载耗时")}</span>
                 <span className="diag-v">{lastLoadMs > 0 ? `${lastLoadMs} ms` : '—'}</span>
               </div>
-              <button type="button" className="btn" title="保留使用中的贴图和磁盘缓存"
+              <button type="button" className="btn" title={t("保留使用中的贴图和磁盘缓存")}
                 onClick={() => setReleased(onReleaseTextures())}>
-                释放闲置贴图
+                {t("释放闲置贴图")}
               </button>
               {released !== null && <span className="diag-v" role="status">
-                估算释放 {(released / 1024 ** 2).toFixed(1)} MiB
+                {t("估算释放")} {(released / 1024 ** 2).toFixed(1)} MiB
               </span>}
             </details>
           </>
@@ -670,12 +671,12 @@ function RenderStats({ viewer }: { viewer: SkyrimViewer }) {
     return () => window.clearInterval(timer)
   }, [viewer])
   return <>
-    <span className="diag-k">实际渲染帧率</span>
-    <span className="diag-v">{sample.fps ? `${sample.fps} FPS` : '静止 · 按需渲染'}</span>
-    <span className="diag-k">上帧绘制调用</span><span className="diag-v">{sample.calls}</span>
-    <span className="diag-k">阴影更新次数</span><span className="diag-v">{sample.shadowPasses}</span>
-    <span className="diag-k">WebGL 纹理数</span><span className="diag-v">{sample.textures}</span>
-    <span className="diag-k" title="模型贴图和纹身合成图的估算值，不含其他 GPU 资源">模型贴图估算</span>
+    <span className="diag-k">{t("实际渲染帧率")}</span>
+    <span className="diag-v">{sample.fps ? `${sample.fps} FPS` : t("静止 · 按需渲染")}</span>
+    <span className="diag-k">{t("上帧绘制调用")}</span><span className="diag-v">{sample.calls}</span>
+    <span className="diag-k">{t("阴影更新次数")}</span><span className="diag-v">{sample.shadowPasses}</span>
+    <span className="diag-k">{t("WebGL 纹理数")}</span><span className="diag-v">{sample.textures}</span>
+    <span className="diag-k" title={t("模型贴图和纹身合成图的估算值，不含其他 GPU 资源")}>{t("模型贴图估算")}</span>
     <span className="diag-v">{sample.textureMiB} MiB</span>
   </>
 }

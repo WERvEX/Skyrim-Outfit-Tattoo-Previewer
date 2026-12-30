@@ -31,6 +31,8 @@ An offline desktop tool for *The Elder Scrolls V: Skyrim SE/AE* that lets you pr
 - A Mod Organizer 2 (MO2) Skyrim SE/AE instance with CBBE 3BA meshes (Zeroed Sliders + `.tri` morphs recommended for BodySlide preset morphing)
 
 ### Quick Start
+The interface defaults to English unless the system language is Chinese. Switch languages in the setup wizard or the top-left corner without losing your loadout.
+
 
 1. Download the latest ZIP archive from [Releases](https://github.com/WERvEX/Skyrim-Outfit-Tattoo-Previewer/releases) and extract it to any local folder (or build from source below).
 2. Double-click **`SkyrimPreview.exe`**.

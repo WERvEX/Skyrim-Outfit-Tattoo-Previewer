@@ -1,3 +1,4 @@
+import { t, useLanguage, toggleLanguage } from './i18n'
 import type { Quality } from './scene/Quality'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -41,6 +42,7 @@ const SLOT_FEET_BIT = 1 << 7   // 37
 const WORLD_SCALE = 0.015
 
 export default function App() {
+  const language = useLanguage()
   const viewerRef = useRef<SkyrimViewer | null>(null)
   const loadAbortRef = useRef<AbortController | null>(null)
   const faceAbortRef = useRef<AbortController | null>(null)
@@ -91,7 +93,7 @@ export default function App() {
   const [autoRotate, setAutoRotate] = useState(false)
   const [wireframe, setWireframe] = useState(false)
 
-  const [loadingLabel, setLoadingLabel] = useState<string | null>('正在连接后端...')
+  const [loadingLabel, setLoadingLabel] = useState<string | null>(t("正在连接后端..."))
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [partStats, setPartStats] = useState<Record<string, PartLoadStats>>({})
   const [lastLoadMs, setLastLoadMs] = useState(0)
@@ -211,7 +213,7 @@ export default function App() {
 
   const loadMetadata = useCallback(async () => {
     setErrorMessage(null)
-    setLoadingLabel('正在检查配置与索引 MO2 资产...')
+    setLoadingLabel(t("正在检查配置与索引 MO2 资产..."))
     const request = ++metadataRequest.current
     const st = await fetchStatus()
     if (request !== metadataRequest.current) return
@@ -270,7 +272,7 @@ export default function App() {
     const run = async () => {
       const t0 = performance.now()
       setErrorMessage(null)
-      setLoadingLabel(`正在加载素体 (${selectedPreset || '零滑块'} / 体重 ${debouncedWeight})...`)
+      setLoadingLabel(t(`正在加载素体 (${selectedPreset || '零滑块'} / 体重 ${debouncedWeight})...`, `Loading body (${selectedPreset || 'Zeroed Sliders'} / weight ${debouncedWeight})...`))
 
       const usingFacePreset = Boolean(activeFacePreset)
       const activeParts = parts.map((p) =>
@@ -360,7 +362,7 @@ export default function App() {
 
     const runFace = async () => {
       try {
-        setLoadingLabel(`正在加载捏脸数据 (${activeFacePreset.name})...`)
+        setLoadingLabel(t(`正在加载捏脸数据 (${activeFacePreset.name})...`, `Loading face (${activeFacePreset.name})...`))
         setErrorMessage(null)
         const buf = await fetchMeshPacket(
           activeFacePreset.nifPath,
@@ -450,7 +452,7 @@ export default function App() {
           if (armorLoads.current.get(formKey) === controller) armorLoads.current.delete(formKey)
         }
       }))
-      if (!armorLoads.current.size) setLoadingLabel((prev) => prev?.startsWith('正在穿戴') ? null : prev)
+      if (!armorLoads.current.size) setLoadingLabel((prev) => prev && /^(正在穿戴|Equipping )/.test(prev) ? null : prev)
     },
     [removeArmor],
   )
@@ -499,7 +501,7 @@ export default function App() {
       setEquipped(next)
 
       setErrorMessage(null)
-      setLoadingLabel(`正在穿戴 ${variant.name}...`)
+      setLoadingLabel(t(`正在穿戴 ${variant.name}...`, `Equipping ${variant.name}...`))
       await loadArmorItems([newItem], selectedPreset, debouncedWeight)
     },
     [slotMutex, removeArmor, loadArmorItems, selectedPreset, debouncedWeight],
@@ -601,7 +603,7 @@ export default function App() {
       setEquipped(next)
 
       setErrorMessage(null)
-      setLoadingLabel(`正在穿戴整套：${detail.modName} (${itemsToWear.length} 件)...`)
+      setLoadingLabel(t(`正在穿戴整套：${detail.modName} (${itemsToWear.length} 件)...`, `Equipping ${detail.modName} (${itemsToWear.length} items)...`))
       await loadArmorItems(itemsToWear, selectedPreset, debouncedWeight)
     },
     [slotMutex, removeArmor, loadArmorItems, selectedPreset, debouncedWeight],
@@ -635,7 +637,7 @@ export default function App() {
     if (switchingProfile) return
     setSwitchingProfile(true)
     try {
-      setLoadingLabel(`正在切换 Profile: ${profile}...`)
+      setLoadingLabel(t(`正在切换 Profile: ${profile}...`, `Switching profile to ${profile}...`))
       setErrorMessage(null)
       await switchProfile(profile)
       resetProfileAssets()
@@ -800,7 +802,7 @@ export default function App() {
 
   const activeTattooIds = useMemo(() => new Set(tattooLayers.map((l) => l.id)), [tattooLayers])
 
-  const summaryLabel = `${activeFacePreset?.name || '素体'} · ${selectedPreset || '零滑块'} (${weight})`
+  const summaryLabel = t(`${activeFacePreset?.name || '素体'} · ${selectedPreset || '零滑块'} (${weight})`, `${activeFacePreset?.name || 'Base'} · ${selectedPreset || 'Zeroed Sliders'} (${weight})`)
 
   return (
     <div className="app-shell">
@@ -809,14 +811,17 @@ export default function App() {
           <aside className="sidebar" style={{ width: sidebarWidth }}>
             <div className="sidebar-header">
               <div className="app-title">
-                <span>Skyrim 3D 预览器</span>
+                <span>{t("Skyrim 3D 预览器")}</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <span className="badge-ro">只读安全</span>
+                  <button type="button" className="language-btn" onClick={toggleLanguage}>
+                    {language === 'zh' ? 'English' : '中文'}
+                  </button>
+                  <span className="badge-ro">{t("只读安全")}</span>
                   <button
                     type="button"
                     className="header-gear-btn"
                     disabled={switchingProfile}
-                    title="路径与初始化设置"
+                    title={t("路径与初始化设置")}
                     onClick={() => setSetupOpen(true)}
                   >
                     ⚙
@@ -824,7 +829,7 @@ export default function App() {
                 </div>
               </div>
               <div className="app-subtitle">
-                <span>{status?.needsSetup ? '待初始化' : status?.activeProfile || '加载中'}</span>
+                <span>{status?.needsSetup ? t("待初始化") : status?.activeProfile || t("加载中")}</span>
                 {status && !status.needsSetup && <span>· {status.activeModCount} Mod</span>}
                 {status && !status.needsSetup && <span>· {status.bsaCount} BSA</span>}
               </div>
@@ -836,14 +841,14 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveTab('wardrobe')}
               >
-                服装衣柜{Object.keys(equipped).length > 0 ? ` (${Object.keys(equipped).length})` : ''}
+                {t("服装衣柜")}{Object.keys(equipped).length > 0 ? ` (${Object.keys(equipped).length})` : ''}
               </button>
               <button
                 className={`tab-btn${activeTab === 'tattoo' ? ' active' : ''}`}
                 type="button"
                 onClick={() => setActiveTab('tattoo')}
               >
-                纹身图鉴{tattooLayers.length > 0 ? ` (${tattooLayers.length})` : ''}
+                {t("纹身图鉴")}{tattooLayers.length > 0 ? ` (${tattooLayers.length})` : ''}
               </button>
             </div>
 
@@ -866,7 +871,7 @@ export default function App() {
               )}
             </div>
           </aside>
-          <div className="sidebar-resizer" onMouseDown={startSidebarResize} title="拖动调整侧栏宽度" />
+          <div className="sidebar-resizer" onMouseDown={startSidebarResize} title={t("拖动调整侧栏宽度")} />
         </>
       )}
 

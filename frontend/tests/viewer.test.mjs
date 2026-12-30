@@ -255,3 +255,12 @@ test('cutouts use coverage, blended layers respect explicit depth-write override
   assert.equal(overlay.alphaToCoverage, false)
   assert.ok(overlay.alphaTest >= 0.12)
 })
+
+test('UI language honors a saved choice, otherwise follows the system locale', async () => {
+  const { preferredLanguage } = await vite.ssrLoadModule('/src/i18n.ts')
+  assert.equal(preferredLanguage('', 'zh-CN'), 'zh')
+  assert.equal(preferredLanguage('', 'de-DE'), 'en')
+  assert.equal(preferredLanguage('a=b; skyrimPreviewLang=en', 'zh-TW'), 'en')
+  assert.equal(preferredLanguage('skyrimPreviewLang=zh; a=b', 'en-US'), 'zh')
+  assert.equal(preferredLanguage('skyrimPreviewLang=unknown', 'zh'), 'zh')
+})

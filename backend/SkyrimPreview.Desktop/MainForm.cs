@@ -21,9 +21,11 @@ public sealed class MainForm : Form
     private WebApplication? _webApp;
     private bool _shuttingDown;
 
+    private static bool Chinese => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+
     public MainForm()
     {
-        Text = "Skyrim 3D 服装与纹身预览器";
+        Text = (Chinese ? "Skyrim 3D 服装与纹身预览器" : "Skyrim Outfit & Tattoo Previewer");
         Size = new Size(1480, 920);
         MinimumSize = new Size(1024, 680);
         StartPosition = FormStartPosition.CenterScreen;
@@ -33,7 +35,7 @@ public sealed class MainForm : Form
         _statusLabel = new Label
         {
             Dock = DockStyle.Fill,
-            Text = "正在启动本地只读预览服务...",
+            Text = (Chinese ? "正在启动本地只读预览服务..." : "Starting local preview service..."),
             TextAlign = ContentAlignment.MiddleCenter,
             Font = new Font("Microsoft YaHei UI", 11f, FontStyle.Regular),
             ForeColor = Color.FromArgb(180, 190, 210),
@@ -76,7 +78,7 @@ public sealed class MainForm : Form
         {
             using var dlg = new FolderBrowserDialog
             {
-                Description = string.IsNullOrWhiteSpace(title) ? "请选择文件夹" : title,
+                Description = string.IsNullOrWhiteSpace(title) ? (Chinese ? "请选择文件夹" : "Select a folder") : title,
                 UseDescriptionForTitle = true,
                 ShowNewFolderButton = false
             };
@@ -108,8 +110,8 @@ public sealed class MainForm : Form
             {
                 MessageBox.Show(
                     this,
-                    $"未找到前端静态资源：{webRoot}\n请先运行前端构建（npm run build）。",
-                    "启动失败",
+                    (Chinese ? $"未找到前端静态资源：{webRoot}\n请先运行前端构建（npm run build）。" : $"Frontend assets missing at {webRoot}. Run npm run build first."),
+                    (Chinese ? "启动失败" : "Startup failed"),
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
                 Close();
@@ -124,7 +126,7 @@ public sealed class MainForm : Form
                 EmbeddedWebRootAssembly: typeof(MainForm).Assembly));
 
             await _webApp.StartAsync();
-            string localUrl = _webApp.Urls.FirstOrDefault() ?? throw new InvalidOperationException("本地服务未分配监听地址。");
+            string localUrl = _webApp.Urls.FirstOrDefault() ?? throw new InvalidOperationException((Chinese ? "本地服务未分配监听地址。" : "The local server has no listening address."));
 
             var settings = _webApp.Services.GetService(typeof(AppSettings)) as AppSettings ?? new AppSettings();
             string cacheDir = settings.ResolveCacheDir(appRoot);
@@ -140,8 +142,8 @@ public sealed class MainForm : Form
             {
                 MessageBox.Show(
                     this,
-                    "当前系统未检测到 Microsoft Edge WebView2 Runtime。\n请先安装 Evergreen WebView2 Runtime，或使用浏览器版启动方式。",
-                    "缺少 WebView2 运行时",
+                    (Chinese ? "当前系统未检测到 Microsoft Edge WebView2 Runtime。\n请先安装 Evergreen WebView2 Runtime，或使用浏览器版启动方式。" : "Install Microsoft Edge WebView2 Evergreen Runtime or start the browser version."),
+                    (Chinese ? "缺少 WebView2 运行时" : "WebView2 Runtime missing"),
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
                 Close();
@@ -152,6 +154,7 @@ public sealed class MainForm : Form
             _webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
             _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
             _webView.CoreWebView2.Settings.IsZoomControlEnabled = false;
+            _webView.CoreWebView2.DocumentTitleChanged += (_, _) => Text = _webView.CoreWebView2.DocumentTitle;
             _webView.Source = new Uri(localUrl);
             _webView.Visible = true;
             _statusLabel.Visible = false;
@@ -160,8 +163,8 @@ public sealed class MainForm : Form
         {
             MessageBox.Show(
                 this,
-                $"启动失败：{ex.Message}",
-                "Skyrim 3D 预览器",
+                (Chinese ? $"启动失败：{ex.Message}" : $"Startup failed: {ex.Message}"),
+                (Chinese ? "Skyrim 3D 预览器" : "Skyrim Preview"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
             Close();

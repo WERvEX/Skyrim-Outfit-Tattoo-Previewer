@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { useEffect, useState } from 'react'
 import {
   fetchTattooItems,
@@ -10,10 +11,10 @@ import {
 } from '../api/client'
 
 const AREA_LABEL: Record<TattooArea, string> = {
-  body: '身体',
-  face: '脸部',
-  hands: '手部',
-  feet: '脚部',
+  get body() { return t("身体") },
+  get face() { return t("脸部") },
+  get hands() { return t("手部") },
+  get feet() { return t("脚部") },
 }
 
 interface TattooPanelProps {
@@ -101,14 +102,14 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
     <>
       <div className="section sticky-controls">
         <div className="section-title">
-          <span>纹身图鉴</span>
+          <span>{t("纹身图鉴")}</span>
           <span className="part-row-meta">
-            {status?.ready ? `${status.packCount} 包 / ${status.totalItems} 张` : '扫描中...'}
+            {status?.ready ? t(`${status.packCount} 包 / ${status.totalItems} 张`, `${status.packCount} packs / ${status.totalItems} tattoos`) : t("扫描中...")}
           </span>
         </div>
         <input
           type="text"
-          placeholder="搜索纹身名、分组或 Mod..."
+          placeholder={t("搜索纹身名、分组或 Mod...")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -120,7 +121,7 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
               className={`pill-btn${area === a ? ' active' : ''}`}
               onClick={() => setArea(a)}
             >
-              {a === 'all' ? '全部' : AREA_LABEL[a]}
+              {a === 'all' ? t("全部") : AREA_LABEL[a]}
             </button>
           ))}
         </div>
@@ -130,7 +131,7 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
             className={`pill-btn${source === 'all' ? ' active' : ''}`}
             onClick={() => setSource('all')}
           >
-            全部来源
+            {t("全部来源")}
           </button>
           <button
             type="button"
@@ -148,7 +149,7 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
           </button>
         </div>
         <select value={packId} onChange={(e) => setPackId(e.target.value)}>
-          <option value="">全部纹身包 ({packs.length})</option>
+          <option value="">{t("全部纹身包 (")}{packs.length})</option>
           {packs.map((p) => (
             <option key={p.id} value={p.id}>
               [{p.source === 'slavetats' ? 'ST' : 'RM'}] {p.name} ({p.itemCount})
@@ -171,7 +172,7 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
               key={item.id}
               type="button"
               className={`tat-card${isActive ? ' active' : ''}`}
-              title={`${item.packName} · ${item.name}（点击${isActive ? '取消叠加' : '叠加到皮肤'}）`}
+              title={t(`${item.packName} · ${item.name}（点击${isActive ? '取消叠加' : '叠加到皮肤'}）`, `${item.packName} · ${item.name} (click to ${isActive ? 'remove' : 'apply'})`)}
               onClick={() => onAddOrToggle(item)}
             >
               <div className="tat-thumb-box">
@@ -185,11 +186,11 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
         })}
       </div>
 
-      {loading && <div className="muted-note">正在加载纹身缩略图...</div>}
-      {!loading && items.length === 0 && <div className="muted-note">没有找到匹配的纹身</div>}
+      {loading && <div className="muted-note">{t("正在加载纹身缩略图...")}</div>}
+      {!loading && items.length === 0 && <div className="muted-note">{t("没有找到匹配的纹身")}</div>}
       {!loading && items.length < totalMatched && (
         <button type="button" className="btn" onClick={loadMore}>
-          加载更多 ({items.length} / {totalMatched})
+          {t("加载更多 (")}{items.length} / {totalMatched})
         </button>
       )}
     </>
