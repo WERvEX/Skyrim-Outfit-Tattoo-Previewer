@@ -39,7 +39,8 @@
 首次启动跟随系统语言，中文以外默认使用英文。可在设置向导或左上角切换中英文，当前装配会保留。
 
 
-1. 前往 [Releases](https://github.com/WERvEX/Skyrim-Outfit-Tattoo-Previewer/releases) 下载对应压缩包（不确定选哪个请直接下载 **`*-standalone.zip`** 独立完整版）并解压到任意本地目录（或按下方步骤从源码构建）。
+1. 前往 [Releases](https://github.com/WERvEX/Skyrim-Outfit-Tattoo-Previewer/releases) 或 [Nexus Mods](https://www.nexusmods.com/skyrimspecialedition/mods/206653) 下载对应压缩包（不确定选哪个请直接下载 **`*-standalone.zip`** 独立完整版）并解压到任意本地目录（或按下方步骤从源码构建）。
+   > **提示**：普通玩家请**不要**点击 GitHub 仓库右上角的 **`Code → Download ZIP`**——那个只是纯源代码，不包含可直接运行的 `SkyrimPreview.exe`。
 2. 双击运行 **`SkyrimPreview.exe`**（如需强制在系统默认浏览器中打开，可执行 `SkyrimPreview.exe --browser`）。
 3. 首次启动会自动打开 **初始化路径向导**：
    - 点击 **浏览...**（或粘贴路径）选择你的 **MO2 根目录**（需包含 `mods/`、`profiles/` 及 `ModOrganizer.ini`）。

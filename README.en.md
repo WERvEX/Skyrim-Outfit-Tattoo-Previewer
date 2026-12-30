@@ -39,7 +39,8 @@ An offline desktop tool for *The Elder Scrolls V: Skyrim SE/AE* that lets you pr
 The interface defaults to English unless the system language is Chinese. Switch languages in the setup wizard or the top-left corner without losing your loadout.
 
 
-1. Download a ZIP archive from [Releases](https://github.com/WERvEX/Skyrim-Outfit-Tattoo-Previewer/releases) (pick **`*-standalone.zip`** if unsure) and extract it to any local folder (or build from source below).
+1. Download a ZIP archive from [Releases](https://github.com/WERvEX/Skyrim-Outfit-Tattoo-Previewer/releases) or [Nexus Mods](https://www.nexusmods.com/skyrimspecialedition/mods/206653) (pick **`*-standalone.zip`** if unsure) and extract it to any local folder (or build from source below).
+   > **Note**: Do **not** use GitHub's **`Code → Download ZIP`** button unless you want to build from source — that archive only contains source code and does not include `SkyrimPreview.exe`.
 2. Double-click **`SkyrimPreview.exe`** (or run `SkyrimPreview.exe --browser` to force default-browser mode).
 3. On first launch, the **Setup Wizard** opens automatically:
    - Click **Browse** (or paste the path) to choose your **MO2 root directory** (containing `mods/`, `profiles/`, and `ModOrganizer.ini`).
