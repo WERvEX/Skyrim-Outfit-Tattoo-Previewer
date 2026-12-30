@@ -39,6 +39,28 @@ public sealed class AppSettings
         return AppContext.BaseDirectory;
     }
 
+    public static string ResolveDataRootDir(string preferredRootDir)
+    {
+        try
+        {
+            Directory.CreateDirectory(preferredRootDir);
+            string probePath = Path.Combine(preferredRootDir, $".write-test-{Guid.NewGuid():N}.tmp");
+            using (var fs = new FileStream(probePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
+            {
+                fs.WriteByte(0);
+            }
+            return preferredRootDir;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            string fallback = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "SkyrimOutfitTattooPreviewer");
+            Directory.CreateDirectory(fallback);
+            return fallback;
+        }
+    }
+
     public static AppSettings LoadEffective(IConfiguration configuration, string appRootDir)
     {
         var settings = new AppSettings();

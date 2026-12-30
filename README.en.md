@@ -26,16 +26,21 @@ An offline desktop tool for *The Elder Scrolls V: Skyrim SE/AE* that lets you pr
 ### Prerequisites
 
 - Windows 10 / 11 (x64)
-- [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0)
-- Microsoft Edge WebView2 Runtime (pre-installed on Windows 11 and modern Windows 10)
+- **Choose a download package**:
+  - **Standalone (Recommended, Ready to Run)** — `Skyrim-Outfit-Tattoo-Previewer-v*-win-x64-standalone.zip`: Bundles the complete .NET 10 runtimes. No `.NET` installation required—just extract and run.
+  - **Standard (Smaller Download)** — `Skyrim-Outfit-Tattoo-Previewer-v*-win-x64.zip`: Requires **both** [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) **and** [ASP.NET Core 10.0 Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) (the desktop app hosts an embedded local ASP.NET Core server).
+- **Microsoft Visual C++ 2015–2022 Redistributable (x64)** (usually already installed for Skyrim/MO2; checked automatically at startup with a prompt to the [official download](https://aka.ms/vs/17/release/vc_redist.x64.exe) if missing)
+- **Microsoft Edge WebView2 Runtime** (pre-installed on Windows 11 and modern Windows 10; if missing or initialization fails, the app offers to open directly in your default browser, and also supports `--browser`)
 - A Mod Organizer 2 (MO2) Skyrim SE/AE instance with CBBE 3BA meshes (Zeroed Sliders + `.tri` morphs recommended for BodySlide preset morphing)
+
+> If extracted to a read-only folder (e.g., `C:\Program Files\...`), `user-config.json` and `cache/` automatically fall back to `%LocalAppData%\SkyrimOutfitTattooPreviewer`.
 
 ### Quick Start
 The interface defaults to English unless the system language is Chinese. Switch languages in the setup wizard or the top-left corner without losing your loadout.
 
 
-1. Download the latest ZIP archive from [Releases](https://github.com/WERvEX/Skyrim-Outfit-Tattoo-Previewer/releases) and extract it to any local folder (or build from source below).
-2. Double-click **`SkyrimPreview.exe`**.
+1. Download a ZIP archive from [Releases](https://github.com/WERvEX/Skyrim-Outfit-Tattoo-Previewer/releases) (pick **`*-standalone.zip`** if unsure) and extract it to any local folder (or build from source below).
+2. Double-click **`SkyrimPreview.exe`** (or run `SkyrimPreview.exe --browser` to force default-browser mode).
 3. On first launch, the **Setup Wizard** opens automatically:
    - Click **Browse** (or paste the path) to choose your **MO2 root directory** (containing `mods/`, `profiles/`, and `ModOrganizer.ini`).
    - The app automatically detects your game `Data` directory (verifying `Skyrim.esm`) and pre-selects your active MO2 profile.
@@ -58,16 +63,28 @@ npm install
 npm run build
 cd ..
 
-# 2. Publish single-file desktop executable (embedded wwwroot + self-extracting native libs)
+# 2A. Publish Standard package (requires .NET 10 Desktop + ASP.NET Core Runtime)
 dotnet publish backend/SkyrimPreview.Desktop/SkyrimPreview.Desktop.csproj `
   -c Release -r win-x64 --self-contained false `
   -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:DebugType=none -p:DebugSymbols=false `
-  -o publish
+  -o publish/normal
+
+# 2B. Publish Standalone package (bundles full .NET 10 runtimes, ready to run)
+dotnet publish backend/SkyrimPreview.Desktop/SkyrimPreview.Desktop.csproj `
+  -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true `
+  -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true `
+  -p:DebugType=none -p:DebugSymbols=false `
+  -o publish/standalone
+
+# Or build, verify, and package both ZIPs + SHA256 in one command:
+.\scripts\package-release.ps1 -Version 0.2.2
 ```
 
-Run `publish\SkyrimPreview.exe` (or run the headless local API server via `dotnet run --project backend/SkyrimPreview.Server` at `http://127.0.0.1:5177`).
+Run `SkyrimPreview.exe` (add `--browser` to force default-browser mode, or run the headless local API server via `dotnet run --project backend/SkyrimPreview.Server` at `http://127.0.0.1:5177`).
 
 ## Architecture
 

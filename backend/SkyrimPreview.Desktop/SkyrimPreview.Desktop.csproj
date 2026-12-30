@@ -7,9 +7,13 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>SkyrimPreview</AssemblyName>
     <RootNamespace>SkyrimPreview.Desktop</RootNamespace>
+    <Version>0.2.2</Version>
+    <Product>Skyrim Outfit &amp; Tattoo Previewer</Product>
+    <Description>Offline 3D outfit and tattoo previewer for Skyrim SE/AE (CBBE 3BA, RaceMenu, SlaveTats)</Description>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <PublishTrimmed>false</PublishTrimmed>
     <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
