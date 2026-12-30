@@ -219,12 +219,12 @@ export function WardrobePanel({
         </div>
       )}
 
-      <div ref={listTopRef} />
+
 
       {loadingList ? (
         <div className="muted-note">{t("正在读取整合包插件...")}</div>
       ) : (
-        <div className="plugin-list">
+        <div className="plugin-list" ref={listTopRef}>
           {pagedPlugins.map((pl) => {
             const isOpen = selected === pl.pluginName
             const detail = detailsCache[pl.pluginName]

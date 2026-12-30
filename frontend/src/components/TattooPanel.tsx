@@ -1,6 +1,6 @@
 import { CatalogSearch, Details } from './Catalog'
 import { t } from '../i18n'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   fetchTattooItems,
   fetchTattooPacks,
@@ -26,7 +26,8 @@ interface TattooPanelProps {
 export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps) {
   const [area, setArea] = useState<'all' | TattooArea>('all')
   const [source, setSource] = useState<'all' | 'slavetats' | 'racemenu'>('all')
-  const [packId, setPackId] = useState('')
+  const [selectedMod, setSelectedMod] = useState('')
+  const [selectedPack, setSelectedPack] = useState('')
   const [scope, setScope] = useState('all')
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
@@ -53,7 +54,7 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
         if (cancelled) return
         setStatus(res.status)
         setPacks(res.packs)
-        setPackId((prev) => (prev && res.packs.some((p) => p.id === prev) ? prev : ''))
+        setSelectedMod(prev => res.packs.some(p => p.sourceMod === prev) ? prev : '')
       })
       .catch((err) => {
         if (cancelled) return
@@ -63,6 +64,19 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
       cancelled = true
     }
   }, [area, source, debouncedQuery, scope])
+
+  const mods = useMemo(() => {
+    const groups = new Map<string, TattooPackSummary[]>()
+    for (const pack of packs) {
+      const group = groups.get(pack.sourceMod)
+      if (group) group.push(pack)
+      else groups.set(pack.sourceMod, [pack])
+    }
+    return groups
+  }, [packs])
+  const sections = mods.get(selectedMod) ?? []
+  const current = sections.find(p => p.id === selectedPack) ?? sections[0]
+  const packId = current?.id ?? ''
 
   useEffect(() => {
     let cancelled = false
@@ -80,11 +94,11 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
     return () => { cancelled = true }
   }, [packId, area, source, debouncedQuery, scope, page])
 
-  const current = packs.find(p => p.id === packId)
-  const choose = (id: string) => {
+  const choose = (mod: string, id = '') => {
     setPage(0)
     setError(null)
-    setPackId(id)
+    setSelectedMod(mod)
+    setSelectedPack(id)
   }
 
   return (
@@ -133,7 +147,7 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
           </button>
         </div>
         <div className="pager-compact">
-          <span className="pager-info">{t('匹配纹身包', 'Matching packs')} · {packs.length}</span>
+          <span className="pager-info">{mods.size} Mod · {packs.length} {t('分组', 'groups')}</span>
           <button className="btn-xs secondary" onClick={() => {
             setArea('all'); setSource('all'); setScope('all'); setQuery(''); choose('')
           }}>{t('重置筛选', 'Reset')}</button>
@@ -149,22 +163,37 @@ export function TattooPanel({ activeLayerIds, onAddOrToggle }: TattooPanelProps)
 
       <div className="plugin-list">
         {status && !packs.length && <div className="muted-note">{t("没有找到匹配的纹身")}</div>}
-        {packs.map(pack => (
-          <button key={pack.id} className={`plugin-card plugin-header${pack.id === packId ? ' current' : ''}`}
-            onClick={() => choose(pack.id === packId ? '' : pack.id)} aria-expanded={pack.id === packId}>
-            <div className="plugin-meta">
-              <div className="plugin-mod" title={pack.sourceMod}>{pack.sourceMod}</div>
-              <div className="plugin-esp" title={pack.name}>
-                {pack.source === 'slavetats' ? 'SlaveTats' : 'RaceMenu'} · {pack.name}
+        {Array.from(mods, ([mod, groups]) => {
+          const sources = [...new Set(groups.map(p => p.source === 'slavetats' ? 'SlaveTats' : 'RaceMenu'))]
+          const areas = [...new Set(groups.flatMap(p => p.areas))]
+          const open = selectedMod === mod
+          return (
+            <button key={mod} className={`plugin-card plugin-header${open ? ' current' : ''}`}
+              onClick={() => choose(open ? '' : mod)} aria-expanded={open}>
+              <div className="plugin-meta">
+                <div className="plugin-mod" title={mod}>{mod}</div>
+                <div className="plugin-esp">
+                  {sources.join(' / ')} · {groups.length === 1 ? groups[0].name : t(`${groups.length} 个分组`, `${groups.length} groups`)}
+                </div>
+                <small>{areas.map(a => AREA_LABEL[a]).join(' / ')}</small>
               </div>
-              <small>{pack.areas.map(a => AREA_LABEL[a]).join(' / ')}</small>
-            </div>
-            <span className="pack-count">{pack.itemCount} ›</span>
-          </button>
-        ))}
+              <span className="pack-count">{groups.reduce((sum, p) => sum + p.itemCount, 0)} ›</span>
+            </button>
+          )
+        })}
       </div>
       {current && <Details key={packId + page + area + source + scope + debouncedQuery}
         title={current.sourceMod} subtitle={current.name} close={() => choose('')}>
+      {sections.length > 1 && (
+        <div className="section-picker">
+          <select aria-label={t('纹身分组', 'Tattoo group')} value={packId}
+            onChange={e => choose(selectedMod, e.target.value)}>
+            {sections.map(p => <option key={p.id} value={p.id}>
+              {p.source === 'slavetats' ? 'SlaveTats' : 'RaceMenu'} · {p.name} ({p.itemCount})
+            </option>)}
+          </select>
+        </div>
+      )}
       <div className="tat-grid">
         {items.map((item) => {
           const isActive = activeLayerIds.has(item.id)
