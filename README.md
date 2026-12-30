@@ -27,8 +27,8 @@
 
 - Windows 10 / 11 (x64)
 - **选择下载版本**：
-  - **傻瓜包（推荐，解压即用）** — `Skyrim-Outfit-Tattoo-Previewer-v*-win-x64-standalone.zip`：已内置完整的 .NET 10 运行环境，无需额外安装 `.NET`，解压后直接双击运行。
-  - **正常包（体积更小）** — `Skyrim-Outfit-Tattoo-Previewer-v*-win-x64.zip`：需提前安装 **[.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0)** **和** **[ASP.NET Core 10.0 Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0)**（桌面端内嵌本地 ASP.NET Core 服务，两者缺一不可）。
+  - **独立完整版（推荐，解压即用）** — `Skyrim-Outfit-Tattoo-Previewer-v*-win-x64-standalone.zip`：已内置完整的 .NET 10 运行环境，无需额外安装 `.NET`，解压后直接双击运行。
+  - **标准轻量版（体积更小）** — `Skyrim-Outfit-Tattoo-Previewer-v*-win-x64.zip`：需提前安装 **[.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0)** **和** **[ASP.NET Core 10.0 Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0)**（桌面端内嵌本地 ASP.NET Core 服务，两者缺一不可）。
 - **Microsoft Visual C++ 2015–2022 Redistributable (x64)**（绝大多数 Skyrim / MO2 用户已安装；若缺失，启动时会自动检测并提示[官方下载链接](https://aka.ms/vs/17/release/vc_redist.x64.exe)）
 - **Microsoft Edge WebView2 Runtime**（Windows 11 及新版 Windows 10 已内置；若缺失或初始化失败，启动时会自动提示切换为系统默认浏览器打开，也可手动带 `--browser` 参数启动浏览器模式）
 - 使用 Mod Organizer 2 (MO2) 管理的 Skyrim SE/AE 整合包（使用 CBBE 3BA 素体并推荐在 BodySlide 中勾选 Build Morphs 生成 `.tri`）
@@ -39,7 +39,7 @@
 首次启动跟随系统语言，中文以外默认使用英文。可在设置向导或左上角切换中英文，当前装配会保留。
 
 
-1. 前往 [Releases](https://github.com/WERvEX/Skyrim-Outfit-Tattoo-Previewer/releases) 下载对应压缩包（不确定选哪个请直接下 **`*-standalone.zip`** 傻瓜包）并解压到任意本地目录（或按下方步骤从源码构建）。
+1. 前往 [Releases](https://github.com/WERvEX/Skyrim-Outfit-Tattoo-Previewer/releases) 下载对应压缩包（不确定选哪个请直接下载 **`*-standalone.zip`** 独立完整版）并解压到任意本地目录（或按下方步骤从源码构建）。
 2. 双击运行 **`SkyrimPreview.exe`**（如需强制在系统默认浏览器中打开，可执行 `SkyrimPreview.exe --browser`）。
 3. 首次启动会自动打开 **初始化路径向导**：
    - 点击 **浏览...**（或粘贴路径）选择你的 **MO2 根目录**（需包含 `mods/`、`profiles/` 及 `ModOrganizer.ini`）。
@@ -63,7 +63,7 @@ npm install
 npm run build
 cd ..
 
-# 2A. 发布正常包（依赖系统已安装 .NET 10 Desktop + ASP.NET Core Runtime）
+# 2A. 发布标准轻量版（依赖系统已安装 .NET 10 Desktop + ASP.NET Core Runtime）
 dotnet publish backend/SkyrimPreview.Desktop/SkyrimPreview.Desktop.csproj `
   -c Release -r win-x64 --self-contained false `
   -p:PublishSingleFile=true `
@@ -71,7 +71,7 @@ dotnet publish backend/SkyrimPreview.Desktop/SkyrimPreview.Desktop.csproj `
   -p:DebugType=none -p:DebugSymbols=false `
   -o publish/normal
 
-# 2B. 发布傻瓜包（内置完整 .NET 10 运行环境，解压即用）
+# 2B. 发布独立完整版（内置完整 .NET 10 运行环境，解压即用）
 dotnet publish backend/SkyrimPreview.Desktop/SkyrimPreview.Desktop.csproj `
   -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true `
